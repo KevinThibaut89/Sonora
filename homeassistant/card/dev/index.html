@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>sonora-card · dev harness</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #111111; /* Home Assistant dark theme */
+        font-family: Roboto, system-ui, sans-serif;
+        color: #e1e1e1;
+      }
+      header {
+        height: 56px;
+        display: flex;
+        align-items: center;
+        padding: 0 16px;
+        background: #1c1c1c;
+        font-size: 20px;
+        border-bottom: 1px solid #2c2c2c;
+      }
+      main {
+        padding: 8px;
+        max-width: 1600px;
+        margin: 0 auto;
+      }
+    </style>
+  </head>
+  <body>
+    <header>Home</header>
+    <main><sonora-card id="card"></sonora-card></main>
+    <script type="module">
+      import '../src/card.ts';
+      import { createMockHass } from './mock-hass.ts';
+      const card = document.getElementById('card');
+      const params = new URLSearchParams(location.search);
+      card.setConfig({ type: 'custom:sonora-card', height: Number(params.get('height')) || 640 });
+      card.hass = createMockHass((h) => (card.hass = h));
+    </script>
+  </body>
+</html>

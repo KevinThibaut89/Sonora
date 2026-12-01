@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>sonora-card · built bundle check</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 8px;
+        background: #111;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Same as index.html, but loads the release bundle (run `npm run build` first). -->
+    <sonora-card id="card"></sonora-card>
+    <script type="module">
+      import '../dist/sonora-card.js';
+      import { createMockHass } from './mock-hass.ts';
+      const card = document.getElementById('card');
+      card.setConfig({ type: 'custom:sonora-card', height: 640 });
+      card.hass = createMockHass((h) => (card.hass = h));
+    </script>
+  </body>
+</html>

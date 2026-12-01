@@ -1,0 +1,6 @@
+{
+  "name": "Sonora Card",
+  "filename": "sonora-card.js",
+  "render_readme": true,
+  "homeassistant": "2024.1.0"
+}

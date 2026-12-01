@@ -1,0 +1,4 @@
+node_modules/
+web/dist/
+addon/sonora/src/
+# The card bundle is committed on purpose: HACS and manual installs use card/dist/sonora-card.js.
