@@ -1,0 +1,7 @@
+# Home Assistant add-on (app) repository manifest.
+# The Supervisor reads this file from the ROOT of the repository you add under
+# Settings → Add-ons → Add-on Store → ⋮ → Repositories. See homeassistant/README.md for the two
+# ways to publish it (a dedicated add-on repository, or a copy at the root of this repository).
+name: Sonora
+url: https://github.com/OWNER/Sonora
+maintainer: Sonora

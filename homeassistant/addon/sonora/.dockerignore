@@ -1,0 +1,8 @@
+**/node_modules
+**/dist
+**/target
+*.md
+icon.png
+logo.png
+prepare.sh
+translations

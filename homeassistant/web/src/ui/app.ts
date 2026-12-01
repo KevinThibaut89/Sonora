@@ -1,0 +1,517 @@
+import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
+import { customElement, property, state } from 'lit/decorators.js';
+import { SonoraStore, StoreController } from '../store';
+import type { SonosSource } from '../source';
+import type { PopoverEventDetail, PopoverRequest } from './base';
+import { I, icon } from './icons';
+import { FALLBACK, meshCss, paletteFor, type RGB } from './palette';
+import { shared } from './styles';
+import './player-bar';
+import './rooms';
+import './volumes';
+import './clock';
+import './library';
+import './queue';
+import './now-playing';
+import './search';
+
+const WIDTHS: Record<PopoverRequest['kind'], number> = {
+  rooms: 360,
+  volumes: 340,
+  clock: 340,
+  queue: 380,
+  item: 240,
+  media: 240,
+};
+
+/**
+ * The whole Sonora UI for one household, sized to its container (a dashboard card, the add-on
+ * panel, a phone). Give it a `source`; everything else is derived.
+ */
+@customElement('sonora-app')
+export class SonoraApp extends LitElement {
+  @property({ attribute: false }) source?: SonosSource;
+  /** Namespaces remembered UI state (selected room, tabs) per card / panel. */
+  @property({ attribute: 'storage-key' }) storageKey = 'sonora';
+  /** Initially selected room (player id), when nothing was remembered yet. */
+  @property({ attribute: 'default-player' }) defaultPlayer?: string;
+  /** Space bar = play/pause, ⌘F / Ctrl+F = search (standalone panel only). */
+  @property({ type: Boolean }) keyboard = false;
+
+  @state() store?: SonoraStore;
+  @state() private width = 1000;
+  @state() private height = 700;
+  @state() private pop: { request: PopoverRequest; anchor: Element } | null = null;
+  @state() private expanded = false;
+  @state() private query = '';
+  @state() private palette: RGB[] = FALLBACK;
+  @state() private prevPalette: RGB[] | null = null;
+  private paletteUrl?: string;
+  private ro?: ResizeObserver;
+
+  constructor() {
+    super();
+    new StoreController(this, () => this.store);
+  }
+
+  static styles = [
+    shared,
+    css`
+      :host {
+        display: block;
+        position: relative;
+        height: 100%;
+        min-height: 440px;
+        overflow: hidden;
+        background: #121218;
+        isolation: isolate;
+        container-type: inline-size;
+      }
+      .backdrop,
+      .backdrop-prev {
+        position: absolute;
+        inset: -10%;
+        z-index: -2;
+        filter: blur(30px) saturate(1.1);
+        transition: opacity 1.2s ease;
+      }
+      .backdrop-prev {
+        z-index: -3;
+      }
+      .shade {
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background: linear-gradient(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.45));
+        transition: background-color 0.4s;
+      }
+      .shade.dim {
+        background-color: rgba(0, 0, 0, 0.3);
+      }
+      .shell {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 10px;
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 36px;
+        padding: 0 14px;
+      }
+      .search {
+        flex: 1;
+        max-width: 640px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 36px;
+        padding: 0 12px;
+        border-radius: 999px;
+        color: var(--so-secondary);
+      }
+      .search input {
+        flex: 1;
+        min-width: 0;
+        background: none;
+        border: none;
+        outline: none;
+        color: var(--so-text);
+        font: inherit;
+        font-size: 14px;
+      }
+      .search input::placeholder {
+        color: var(--so-tertiary);
+      }
+      .search .clear {
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.2);
+        color: #111;
+      }
+      .top .spacer {
+        flex: 1;
+      }
+      .qbtn {
+        margin-left: auto;
+      }
+      .top .round {
+        width: 36px;
+        height: 36px;
+      }
+      .heading {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--so-secondary);
+        letter-spacing: 0.02em;
+      }
+      .main {
+        flex: 1;
+        min-height: 0;
+        position: relative;
+      }
+      .scroller {
+        position: absolute;
+        inset: 0;
+        padding: 6px 14px 24px;
+        -webkit-mask-image: linear-gradient(transparent 0, black 14px, black calc(100% - 14px), transparent 100%);
+        mask-image: linear-gradient(transparent 0, black 14px, black calc(100% - 14px), transparent 100%);
+      }
+      .fade {
+        animation: fade 0.3s ease;
+      }
+      @keyframes fade {
+        from {
+          opacity: 0;
+          transform: scale(0.985);
+        }
+      }
+      .state {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 14px;
+        text-align: center;
+        padding: 30px;
+      }
+      .state .big {
+        font-size: 20px;
+        font-weight: 600;
+      }
+      .spinner {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        border: 3px solid rgba(255, 255, 255, 0.18);
+        border-top-color: white;
+        animation: spin 0.9s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(1turn);
+        }
+      }
+      /* popovers */
+      .scrim {
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+      }
+      .scrim.sheet {
+        background: rgba(0, 0, 0, 0.35);
+        animation: fadein 0.2s ease;
+      }
+      @keyframes fadein {
+        from {
+          opacity: 0;
+        }
+      }
+      .pop {
+        position: absolute;
+        z-index: 11;
+        border-radius: 18px;
+        background: rgba(36, 36, 44, 0.82);
+        -webkit-backdrop-filter: blur(40px) saturate(180%);
+        backdrop-filter: blur(40px) saturate(180%);
+        border: 0.5px solid rgba(255, 255, 255, 0.14);
+        box-shadow:
+          0 20px 60px rgba(0, 0, 0, 0.45),
+          inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        animation: pop 0.22s cubic-bezier(0.3, 1.3, 0.6, 1);
+        transform-origin: var(--origin, bottom center);
+      }
+      .pop > .scroll {
+        min-height: 0;
+        flex: 1;
+      }
+      .pop.sheet {
+        left: 6px !important;
+        right: 6px;
+        bottom: 6px !important;
+        top: auto !important;
+        width: auto !important;
+        max-height: 82% !important;
+        border-radius: 22px;
+        animation: sheet 0.28s cubic-bezier(0.2, 1, 0.4, 1);
+      }
+      .grabber {
+        width: 36px;
+        height: 5px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.3);
+        margin: 7px auto 0;
+        flex: none;
+      }
+      @keyframes pop {
+        from {
+          opacity: 0;
+          transform: scale(0.94);
+        }
+      }
+      @keyframes sheet {
+        from {
+          transform: translateY(40%);
+          opacity: 0;
+        }
+      }
+      .toast {
+        position: absolute;
+        left: 50%;
+        bottom: 128px;
+        transform: translateX(-50%);
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        max-width: calc(100% - 40px);
+        padding: 10px 16px;
+        border-radius: 999px;
+        background: rgba(120, 30, 30, 0.6);
+        -webkit-backdrop-filter: blur(20px);
+        backdrop-filter: blur(20px);
+        border: 0.5px solid rgba(255, 120, 110, 0.3);
+        font-size: 14px;
+        animation: fadein 0.2s;
+        cursor: pointer;
+      }
+      .offline-banner {
+        font-size: 12px;
+        color: var(--so-secondary);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+    `,
+  ];
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.ro = new ResizeObserver(([e]) => {
+      const { width, height } = e.contentRect;
+      if (Math.abs(width - this.width) > 0.5) this.width = width;
+      if (Math.abs(height - this.height) > 0.5) this.height = height;
+    });
+    this.ro.observe(this);
+    this.addEventListener('so-popover', this.onPopover as EventListener);
+    this.addEventListener('so-popover-close', this.onPopoverClose);
+    this.addEventListener('toggle-expanded', this.onToggleExpanded);
+    this.addEventListener('keydown', this.onKey);
+    if (this.keyboard) window.addEventListener('keydown', this.onGlobalKey);
+    this.store?.start();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.ro?.disconnect();
+    this.removeEventListener('so-popover', this.onPopover as EventListener);
+    this.removeEventListener('so-popover-close', this.onPopoverClose);
+    this.removeEventListener('toggle-expanded', this.onToggleExpanded);
+    this.removeEventListener('keydown', this.onKey);
+    window.removeEventListener('keydown', this.onGlobalKey);
+    this.store?.stop();
+  }
+
+  protected willUpdate(changed: PropertyValues<this>) {
+    if (changed.has('source') && this.source && this.store?.source !== this.source) {
+      this.store?.stop();
+      this.store = new SonoraStore(this.source, { storageKey: this.storageKey, defaultPlayerId: this.defaultPlayer });
+      this.expanded = this.store.pref('expanded') === '1';
+      if (this.isConnected) this.store.start();
+    }
+    this.updatePalette();
+  }
+
+  private updatePalette() {
+    const g = this.store?.selectedGroup;
+    const url = this.store?.source.artUrl(g?.track?.artUrl);
+    if (url === this.paletteUrl) return;
+    this.paletteUrl = url;
+    if (!url) {
+      this.setPalette(FALLBACK);
+      return;
+    }
+    paletteFor(url).then((p) => {
+      if (this.paletteUrl === url) this.setPalette(p ?? FALLBACK);
+    });
+  }
+
+  private setPalette(p: RGB[]) {
+    if (p === this.palette) return;
+    this.prevPalette = this.palette;
+    this.palette = p;
+  }
+
+  private onPopover = (e: CustomEvent<PopoverEventDetail>) => {
+    e.stopPropagation();
+    this.pop = e.detail;
+  };
+  private onPopoverClose = () => {
+    this.pop = null;
+  };
+  private onToggleExpanded = () => {
+    this.expanded = !this.expanded;
+    this.store?.save('expanded', this.expanded ? '1' : '0');
+  };
+  private onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      if (this.pop) this.pop = null;
+      else if (this.query) this.query = '';
+    }
+  };
+  private onGlobalKey = (e: KeyboardEvent) => {
+    const path = e.composedPath();
+    const typing = path.some((t) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.isContentEditable));
+    if (e.key === ' ' && !typing && !this.pop) {
+      e.preventDefault();
+      this.store?.togglePlayPause();
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f' && this.source?.caps.search) {
+      e.preventDefault();
+      this.renderRoot.querySelector<HTMLInputElement>('.search input')?.focus();
+    } else if (e.key === 'Escape') {
+      this.onKey(e);
+    }
+  };
+
+  // ------------------------------------------------------------------ popovers
+
+  private popContent(r: PopoverRequest) {
+    const s = this.store!;
+    switch (r.kind) {
+      case 'rooms':
+        return html`<so-rooms .store=${s}></so-rooms>`;
+      case 'volumes':
+        return html`<so-room-volumes .store=${s} ?showGroupVolume=${!!r.showGroupVolume}></so-room-volumes>`;
+      case 'clock':
+        return html`<so-clock .store=${s}></so-clock>`;
+      case 'queue':
+        return html`<so-queue .store=${s}></so-queue>`;
+      case 'item':
+        return html`<so-item-menu .store=${s} .item=${r.item}></so-item-menu>`;
+      case 'media':
+        return html`<so-media-menu .store=${s} .item=${r.item}></so-media-menu>`;
+    }
+  }
+
+  private renderPopover() {
+    const p = this.pop;
+    if (!p || !this.store) return nothing;
+    const sheet = this.width < 560 && p.request.kind !== 'item' && p.request.kind !== 'media';
+    const host = this.getBoundingClientRect();
+    const a = p.anchor.getBoundingClientRect();
+    const w = Math.min(WIDTHS[p.request.kind], this.width - 20);
+    const cx = a.left + a.width / 2 - host.left;
+    const left = Math.max(10, Math.min(cx - w / 2, this.width - w - 10));
+    const below = a.top + a.height / 2 - host.top < this.height / 2;
+    let style: string;
+    if (below) {
+      const top = a.bottom - host.top + 8;
+      style = `left:${left}px;top:${top}px;width:${w}px;max-height:${this.height - top - 10}px;--origin:top center`;
+    } else {
+      const bottom = host.bottom - a.top + 8;
+      style = `left:${left}px;bottom:${bottom}px;width:${w}px;max-height:${this.height - bottom - 10}px;--origin:bottom center`;
+    }
+    const isQueue = p.request.kind === 'queue';
+    return html`<div class="scrim ${sheet ? 'sheet' : ''}" @click=${() => (this.pop = null)}></div>
+      <div class="pop ${sheet ? 'sheet' : ''}" style=${style} role="dialog">
+        ${sheet ? html`<div class="grabber"></div>` : nothing}
+        ${isQueue
+          ? html`<div style="display:flex;flex-direction:column;min-height:0;height:${sheet ? 'auto' : Math.min(540, 140 + Math.max(this.store.queue.length, 2) * 50) + 'px'};max-height:inherit">
+              ${this.popContent(p.request)}
+            </div>`
+          : html`<div class="scroll">${this.popContent(p.request)}</div>`}
+      </div>`;
+  }
+
+  // ------------------------------------------------------------------ main
+
+  private renderMain() {
+    const s = this.store!;
+    const searching = this.query.trim().length > 0 && s.isConnected;
+    if (searching) {
+      return html`<div class="scroller scroll"><so-search class="fade" .store=${s} .query=${this.query}></so-search></div>`;
+    }
+    switch (s.household.status) {
+      case 'connected':
+        if (s.selectedGroup) {
+          return this.expanded
+            ? html`<so-now-playing class="fade" .store=${s} .width=${this.width} .height=${this.height - 170}></so-now-playing>`
+            : html`<div class="scroller scroll"><so-home class="fade" .store=${s} .width=${this.width - 48}></so-home></div>`;
+        }
+        return html`<div class="state"><div class="big">No Rooms</div><div class="secondary">No Sonos rooms were found.</div></div>`;
+      case 'unreachable':
+        return html`<div class="state">
+          ${icon(I.offline, 40)}
+          <div class="big">Can't Find Your Speakers</div>
+          <div class="secondary">Make sure Sonora is on the same network as your Sonos system.</div>
+          ${this.source?.reconnect ? html`<button class="capsule prominent" @click=${() => this.source?.reconnect?.()}>Try Again</button>` : nothing}
+        </div>`;
+      default:
+        return html`<div class="state"><div class="spinner"></div><div class="secondary" style="font-size:17px">Looking for speakers…</div></div>`;
+    }
+  }
+
+  render() {
+    const s = this.store;
+    if (!s) return html`<div class="state"><div class="spinner"></div></div>`;
+    const searching = this.query.trim().length > 0;
+    const caps = s.source.caps;
+    const prev = this.prevPalette;
+    return html`
+      ${prev ? html`<div class="backdrop-prev" style="background:${meshCss(prev)}"></div>` : nothing}
+      <div class="backdrop" style="background:${meshCss(this.palette)}"></div>
+      <div class="shade ${this.expanded && !searching ? '' : 'dim'}"></div>
+      <div class="shell">
+        <div class="top" style=${s.isConnected ? '' : 'visibility:hidden'}>
+          ${caps.search
+            ? html`<label class="search glass">
+                ${icon(I.search, 18)}
+                <input
+                  type="search"
+                  placeholder="Search music"
+                  aria-label="Search"
+                  .value=${this.query}
+                  @input=${(e: Event) => (this.query = (e.target as HTMLInputElement).value)}
+                />
+                ${this.query ? html`<button class="clear" title="Clear" @click=${() => (this.query = '')}>${icon(I.close, 14)}</button>` : nothing}
+              </label>`
+            : html`<span class="heading">${this.expanded ? 'Now Playing' : 'Home'}</span>`}
+          ${caps.search ? nothing : html`<span class="spacer"></span>`}
+          ${s.online ? nothing : html`<span class="offline-banner">${icon(I.offline, 14)} Reconnecting…</span>`}
+          <button
+            class="round glass qbtn ${this.pop?.request.kind === 'queue' ? 'active' : ''}"
+            title="Up Next"
+            @click=${(e: Event) => (this.pop = this.pop?.request.kind === 'queue' ? null : { request: { kind: 'queue' }, anchor: e.currentTarget as Element })}
+          >
+            ${icon(I.list, 18)}
+          </button>
+        </div>
+        <div class="main">${this.renderMain()}</div>
+        ${s.isConnected
+          ? html`<so-player-bar .store=${s} .width=${this.width - 20} .expanded=${this.expanded} .open=${this.pop?.request.kind ?? null}></so-player-bar>`
+          : nothing}
+      </div>
+      ${this.renderPopover()}
+      ${s.errorMessage
+        ? html`<div class="toast" role="alert" @click=${() => s.dismissError()}>${icon(I.alert, 18)}<span class="ellipsis">${s.errorMessage}</span></div>`
+        : nothing}
+    `;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'sonora-app': SonoraApp;
+  }
+}

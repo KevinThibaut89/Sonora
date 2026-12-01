@@ -1380,6 +1380,7 @@ impl Engine {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub enum EqSetting {
     Bass(i16),
     Treble(i16),

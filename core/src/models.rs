@@ -1,6 +1,7 @@
 //! Value types shared with Swift. Snapshots are immutable and cheap to rebuild.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub enum PlaybackState {
     Playing,
     Paused,
@@ -20,6 +21,7 @@ impl PlaybackState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub enum RepeatMode {
     Off,
     All,
@@ -50,6 +52,7 @@ pub fn encode_play_mode(shuffle: bool, repeat: RepeatMode) -> &'static str {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub enum SourceKind {
     Nothing,
     Queue,
@@ -100,6 +103,7 @@ pub fn is_radio_uri(uri: &str) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct Track {
     pub title: String,
     pub artist: Option<String>,
@@ -112,6 +116,7 @@ pub struct Track {
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct RoomGroup {
     pub id: String,
     pub coordinator_id: String,
@@ -138,6 +143,7 @@ pub struct RoomGroup {
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct Player {
     pub id: String,
     pub name: String,
@@ -158,6 +164,7 @@ pub struct Player {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub enum ConnectionStatus {
     Searching,
     Connected,
@@ -165,6 +172,7 @@ pub enum ConnectionStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct OfflinePlayer {
     pub id: String,
     pub name: String,
@@ -172,6 +180,7 @@ pub struct OfflinePlayer {
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct MusicService {
     pub id: u32,
     pub name: String,
@@ -182,6 +191,7 @@ pub struct MusicService {
 
 /// A Sonos alarm. Days use 0 = Sunday … 6 = Saturday.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct Alarm {
     /// Empty for a new alarm.
     pub id: String,
@@ -203,6 +213,7 @@ pub struct Alarm {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub enum QueueAction {
     /// Insert after the current song and start playing it; the rest of the queue stays.
     PlayNow,
@@ -213,6 +224,7 @@ pub enum QueueAction {
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct Household {
     pub status: ConnectionStatus,
     /// Rooms the system knows but that don't respond (unplugged, off the network).
@@ -224,12 +236,14 @@ pub struct Household {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub enum ItemKind {
     Favorite,
     Playlist,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct LibraryItem {
     pub id: String,
     pub kind: ItemKind,
@@ -241,6 +255,7 @@ pub struct LibraryItem {
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct QueueItem {
     /// 1-based position in the queue.
     pub position: u32,

@@ -1,0 +1,13 @@
+{
+  "name": "sonora-homeassistant",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "web",
+    "card"
+  ],
+  "scripts": {
+    "build": "npm run build -w web && npm run build -w card",
+    "typecheck": "npm run typecheck -w web && npm run typecheck -w card"
+  }
+}
