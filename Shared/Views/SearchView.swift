@@ -57,7 +57,7 @@ struct SearchView: View {
 
     @ViewBuilder private var libraryMatches: some View {
         let q = term.lowercased()
-        let matches = (store.favorites + store.playlists).filter { $0.title.lowercased().contains(q) }
+        let matches = (store.visibleFavorites + store.playlists).filter { $0.title.lowercased().contains(q) }
         if !matches.isEmpty {
             Section_(title: "In Your Sonos Favorites") {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -157,7 +157,7 @@ struct ConnectCard: View {
                     Text("Finish signing in in your browser…")
                     if link.showCode { Text(link.code).font(.title3.monospaced().bold()).textSelection(.enabled) }
                     Spacer()
-                    Button("Open Again") { if let u = URL(string: link.url) { NSWorkspace.shared.open(u) } }
+                    Button("Open Again") { if let u = URL(string: link.url) { Platform.open(u) } }
                     Button("Cancel") { store.cancelLinking() }
                 }
                 .buttonStyle(.glass)
@@ -200,7 +200,9 @@ struct TrackRow: View {
             Menu {
                 QueueMenu(item: item)
             } label: { Image(systemName: "ellipsis") }
+            #if os(macOS)
             .menuStyle(.button)
+            #endif
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .opacity(hovering ? 1 : 0)

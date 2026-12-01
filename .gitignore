@@ -2,7 +2,9 @@
 /build
 /SonoraCore.xcframework
 /App/Generated
+/Shared/Generated
 *.xcodeproj
 xcuserdata/
 DerivedData/
 .DS_Store
+/.claude/

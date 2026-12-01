@@ -280,6 +280,23 @@ pub fn quote(id: &str) -> String {
     out
 }
 
+/// Which music service an item belongs to: the `sid=` in its URI, or else the service type in
+/// its account tag (`SA_RINCON{type}_…`, where type = sid × 256 + 7).
+pub fn service_id_of(uri: Option<&str>, didl: Option<&str>) -> Option<u32> {
+    if let Some(sid) = uri
+        .and_then(|u| u.split_once('?'))
+        .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("sid=")))
+        .and_then(|v| v.parse().ok())
+    {
+        return Some(sid);
+    }
+    let d = didl?;
+    let start = d.find("SA_RINCON")? + "SA_RINCON".len();
+    let digits: String = d[start..].chars().take_while(|c| c.is_ascii_digit()).collect();
+    let ty: u32 = digits.parse().ok()?;
+    (ty >= 7 && (ty - 7) % 256 == 0).then(|| (ty - 7) / 256)
+}
+
 /// URI + DIDL metadata to enqueue or play a service item on a speaker.
 pub fn playable(item: &MediaItem, acct: &AccountRef, service_name: &str) -> (String, String, bool) {
     let sid = item.service_id;
@@ -331,6 +348,8 @@ pub enum SmapiFault {
     NotLinkedRetry,
     /// Token expired; the service sent fresh credentials.
     TokenRefreshed { token: String, key: String },
+    /// Token expired; call `refreshAuthToken` with the private key for a new one.
+    TokenExpired,
     LoginRequired,
     Other(String),
 }
@@ -346,7 +365,9 @@ pub fn classify_fault(doc: &Element) -> SmapiFault {
     }
     if all.contains("NOT_LINKED_RETRY") {
         SmapiFault::NotLinkedRetry
-    } else if all.contains("LoginUnauthorized") || all.contains("LoginInvalid") || all.contains("AuthTokenExpired") || all.contains("NOT_LINKED_FAILURE") {
+    } else if all.contains("AuthTokenExpired") || all.contains("TokenRefreshRequired") {
+        SmapiFault::TokenExpired
+    } else if all.contains("LoginUnauthorized") || all.contains("LoginInvalid") || all.contains("NOT_LINKED_FAILURE") {
         SmapiFault::LoginRequired
     } else {
         SmapiFault::Other(if fs.is_empty() { fc } else { fs })
@@ -423,7 +444,9 @@ impl From<SmapiFaultOrError> for SonosError {
             SmapiFaultOrError::Error(e) => e,
             SmapiFaultOrError::Fault(SmapiFault::LoginRequired) => SonosError::Unsupported("Sign in to this service again in Sonora.".into()),
             SmapiFaultOrError::Fault(SmapiFault::NotLinkedRetry) => SonosError::Unsupported("Waiting for sign-in".into()),
-            SmapiFaultOrError::Fault(SmapiFault::TokenRefreshed { .. }) => SonosError::Unsupported("Token refreshed; try again".into()),
+            SmapiFaultOrError::Fault(SmapiFault::TokenRefreshed { .. }) | SmapiFaultOrError::Fault(SmapiFault::TokenExpired) => {
+                SonosError::Unsupported("The music service sign-in needs refreshing; try again".into())
+            }
             SmapiFaultOrError::Fault(SmapiFault::Other(m)) => SonosError::Unsupported(format!("Music service error: {m}")),
         }
     }
@@ -463,6 +486,14 @@ mod tests {
         t.service_id = 174;
         t.mime_type = Some("audio/flac".into());
         assert_eq!(playable(&t, &tidal, "TIDAL").0, "x-sonos-http:track%2f377312318.flac?sid=174&flags=8232&sn=18");
+    }
+
+    #[test]
+    fn service_of_favorites() {
+        assert_eq!(service_id_of(Some("x-rincon-cpcontainer:1006206cspotify%3aplaylist%3a1?sid=9&flags=8300&sn=8"), None), Some(9));
+        // Artist favorites have no URI; the account tag still identifies Spotify (type 2311).
+        assert_eq!(service_id_of(None, Some("<desc>SA_RINCON2311_X_#Svc2311-0-Token</desc>")), Some(9));
+        assert_eq!(service_id_of(Some("x-rincon-stream:RINCON_1"), None), None);
     }
 
     #[test]

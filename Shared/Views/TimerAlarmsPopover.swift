@@ -28,7 +28,7 @@ struct TimerAlarmsPopover: View {
             }
         }
         .padding(16)
-        .frame(width: 340)
+        .popoverWidth(340)
         .task { await store.loadAlarms() }
     }
 
@@ -133,7 +133,9 @@ struct AlarmEditor: View {
                     alarm.minute = UInt8(c.minute ?? 0)
                 }
             ), displayedComponents: .hourAndMinute)
+            #if os(macOS)
             .datePickerStyle(.stepperField)
+            #endif
 
             HStack(spacing: 6) {
                 ForEach(0..<7, id: \.self) { i in
@@ -159,7 +161,7 @@ struct AlarmEditor: View {
                 Text(alarm.sourceTitle).tag("__keep")
                 Text("Sonos Chime").tag("")
                 Divider()
-                ForEach(store.favorites) { Text($0.title).tag($0.id) }
+                ForEach(store.visibleFavorites) { Text($0.title).tag($0.id) }
             }
             HStack {
                 Text("Volume")

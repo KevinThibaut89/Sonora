@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// A music service's logo, fetched from the service's own website (never a third party),
@@ -12,7 +11,7 @@ enum ServiceIcon {
         "audible": "www.audible.com", "mixcloud": "www.mixcloud.com", "bandcamp": "bandcamp.com",
     ]
 
-    static func load(name: String) async -> NSImage? {
+    static func load(name: String) async -> PlatformImage? {
         let key = name.lowercased()
         guard let domain = domains.first(where: { key.hasPrefix($0.key) })?.value else { return nil }
         for path in ["apple-touch-icon.png", "favicon.ico"] {
@@ -25,22 +24,12 @@ enum ServiceIcon {
     }
 
     /// 32×32 with rounded corners, so every logo sits in the same shape in menus and lists.
-    private static func rounded(_ image: NSImage) -> NSImage {
-        let side: CGFloat = 32
-        let out = NSImage(size: NSSize(width: side, height: side))
-        out.lockFocus()
-        NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: side, height: side), xRadius: 7, yRadius: 7).addClip()
-        image.draw(in: NSRect(x: 0, y: 0, width: side, height: side), from: .zero, operation: .sourceOver, fraction: 1)
-        out.unlockFocus()
-        return out
+    private static func rounded(_ image: PlatformImage) -> PlatformImage {
+        Platform.roundedSquare(image, side: 32, radius: 7)
     }
 
     /// Menu-sized copy (menus draw images at their natural size).
-    static func menuImage(_ image: NSImage) -> NSImage {
-        let copy = image.copy() as! NSImage
-        copy.size = NSSize(width: 16, height: 16)
-        return copy
-    }
+    static func menuImage(_ image: PlatformImage) -> PlatformImage { Platform.menuSized(image) }
 }
 
 /// Logo, or a colored monogram when a service has no usable icon.
@@ -51,7 +40,7 @@ struct ServiceBadge: View {
 
     var body: some View {
         if let img = store.serviceIcons[service.id] {
-            Image(nsImage: img).resizable().interpolation(.high).frame(width: size, height: size)
+            Image(platformImage: img).resizable().interpolation(.high).frame(width: size, height: size)
         } else {
             let hue = Double(service.name.unicodeScalars.reduce(UInt32(5)) { ($0 &* 31) &+ $1.value } % 360) / 360
             RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)

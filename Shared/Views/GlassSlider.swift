@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// A capsule slider in the macOS 26 style: thin at rest, swelling while dragged,
@@ -40,7 +39,7 @@ struct GlassSlider: View {
                         }
                         let new = (g.location.x / w).clamped(0, 1)
                         if (new == 0 || new == 1), new != value {
-                            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                            Platform.edgeHaptic()
                         }
                         value = new
                     }

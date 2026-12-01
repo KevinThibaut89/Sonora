@@ -252,6 +252,8 @@ pub struct LibraryItem {
     pub art_url: Option<String>,
     /// True for radio-style favorites that start immediately instead of filling the queue.
     pub is_stream: bool,
+    /// The music service it comes from (Spotify, TIDAL…); `None` for inputs and Sonos playlists.
+    pub service_id: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]

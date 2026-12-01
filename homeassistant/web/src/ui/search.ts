@@ -321,7 +321,7 @@ export class Search extends StoreElement {
     if (this.stack.length) return this.browseView();
     const s = this.store;
     const q = this.query.trim().toLowerCase();
-    const matches = [...s.favorites, ...s.playlists].filter((i) => i.title.toLowerCase().includes(q));
+    const matches = [...s.visibleFavorites, ...s.playlists].filter((i) => i.title.toLowerCase().includes(q));
     const svc = this.service;
     const services = s.services.filter((x) => x.linked || x.needsSignIn);
     return html`

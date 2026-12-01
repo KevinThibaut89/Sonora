@@ -58,7 +58,7 @@ struct FavoriteQuery: EntityStringQuery {
         let store = SonosStore.shared
         _ = await store.waitUntilReady()
         if store.favorites.isEmpty { await store.loadLibrary() }
-        return store.favorites.map { FavoriteEntity(id: $0.id, title: $0.title, subtitle: $0.subtitle) }
+        return store.visibleFavorites.map { FavoriteEntity(id: $0.id, title: $0.title, subtitle: $0.subtitle) }
     }
 
     func entities(for identifiers: [String]) async throws -> [FavoriteEntity] {

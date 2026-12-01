@@ -1,8 +1,7 @@
-import AppKit
 import SwiftUI
 
 struct ImageBox: @unchecked Sendable {
-    let image: NSImage
+    let image: PlatformImage
 }
 
 struct RGB: Sendable, Hashable {
@@ -34,7 +33,7 @@ actor ArtworkLoader {
         let task = Task<ImageBox?, Never> {
             guard let (data, resp) = try? await session.data(from: url),
                   ((resp as? HTTPURLResponse)?.statusCode ?? 200) < 400,
-                  let image = NSImage(data: data) else { return nil }
+                  let image = PlatformImage(data: data) else { return nil }
             return ImageBox(image: image)
         }
         inflight[url] = task
@@ -65,8 +64,8 @@ enum Palette {
     ]
 
     /// Averages the image into a 3×3 grid, then tunes each cell for a legible dark backdrop.
-    static func extract(_ image: NSImage) -> [RGB] {
-        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return [] }
+    static func extract(_ image: PlatformImage) -> [RGB] {
+        guard let cg = image.cgImageRef else { return [] }
         let side = 24
         var px = [UInt8](repeating: 0, count: side * side * 4)
         let ok: Bool = px.withUnsafeMutableBytes { buf in
@@ -102,11 +101,12 @@ enum Palette {
     }
 
     private static func tune(_ c: RGB) -> RGB {
-        let ns = NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1)
+        let ns = PlatformColor(red: c.r, green: c.g, blue: c.b, alpha: 1)
         var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
         ns.getHue(&h, saturation: &s, brightness: &v, alpha: &a)
-        let tuned = NSColor(hue: h, saturation: min(1, s * 1.25 + 0.05), brightness: min(0.62, max(0.16, v * 0.85)), alpha: 1)
-            .usingColorSpace(.sRGB) ?? ns
-        return RGB(r: tuned.redComponent, g: tuned.greenComponent, b: tuned.blueComponent)
+        let tuned = PlatformColor(hue: h, saturation: min(1, s * 1.25 + 0.05), brightness: min(0.62, max(0.16, v * 0.85)), alpha: 1)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, al: CGFloat = 0
+        tuned.getRed(&r, green: &g, blue: &b, alpha: &al)
+        return RGB(r: r, g: g, b: b)
     }
 }

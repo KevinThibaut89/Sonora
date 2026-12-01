@@ -8,12 +8,12 @@ struct ArtworkView: View {
     /// When set, missing art becomes a colorful gradient derived from this text instead of grey.
     var placeholderSeed: String? = nil
 
-    @State private var image: NSImage?
+    @State private var image: PlatformImage?
 
     var body: some View {
         ZStack {
             if let image {
-                Image(nsImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fill)

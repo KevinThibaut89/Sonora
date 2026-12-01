@@ -90,6 +90,8 @@ export interface LibraryItem {
   isStream: boolean;
   /** Optional hint for the Home screen section (sources that know better than the heuristics). */
   section?: 'music' | 'radio' | 'input';
+  /** The music service it comes from; absent for inputs and Sonos playlists. */
+  serviceId?: number | null;
 }
 
 export interface QueueItem {

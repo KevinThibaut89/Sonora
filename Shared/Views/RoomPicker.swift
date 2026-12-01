@@ -39,7 +39,7 @@ struct SpeakerChecklist: View {
                     }
                 }
             }
-            .toggleStyle(.checkbox)
+            .toggleStyle(CheckToggleStyle())
             .disabled(actual && group.memberIds.count == 1)
             Spacer(minLength: 4)
             if let e = elsewhere, let onSwitch {
@@ -109,7 +109,7 @@ struct RoomList: View {
             }
         }
         .padding(14)
-        .frame(width: 360)
+        .popoverWidth(360)
     }
 }
 
@@ -140,5 +140,25 @@ struct GroupRow: View {
         .background {
             if selected { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.accent.opacity(0.14)) }
         }
+    }
+}
+
+/// A checkbox on macOS; a round check on iOS (where checkboxes don't exist).
+struct CheckToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        #if os(macOS)
+        Toggle(configuration).toggleStyle(.checkbox)
+        #else
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 10) {
+                Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(configuration.isOn ? Theme.accent : .secondary)
+                configuration.label
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        #endif
     }
 }

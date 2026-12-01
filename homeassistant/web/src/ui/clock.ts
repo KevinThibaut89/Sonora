@@ -314,7 +314,7 @@ export class Clock extends StoreElement {
             <select @change=${(e: Event) => (this.sound = (e.target as HTMLSelectElement).value)}>
               <option value="__keep" ?selected=${this.sound === '__keep'}>${a.sourceTitle}</option>
               ${a.sourceTitle !== 'Sonos Chime' ? html`<option value="">Sonos Chime</option>` : nothing}
-              ${s.favorites.map((fv) => html`<option value=${fv.id} ?selected=${this.sound === fv.id}>${fv.title}</option>`)}
+              ${s.visibleFavorites.map((fv) => html`<option value=${fv.id} ?selected=${this.sound === fv.id}>${fv.title}</option>`)}
             </select>
           </div>`
         : a.sourceTitle ? html`<div class="field"><span>Sound</span><span class="secondary ellipsis">${a.sourceTitle}</span></div>` : nothing}

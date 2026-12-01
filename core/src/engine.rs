@@ -216,6 +216,10 @@ impl Engine {
     async fn connect(self: &Arc<Self>) -> bool {
         let mut seeds: Vec<String> = self.state.lock().players.values().map(|p| p.ip.clone()).collect();
         seeds.extend(self.load_cached_ips());
+        // Optional fixed addresses (e.g. the Home Assistant app's "speakers" option).
+        if let Ok(list) = std::env::var("SONORA_SEED_IPS") {
+            seeds.extend(list.split([',', ' ', '\n']).map(str::trim).filter(|s| !s.is_empty()).map(String::from));
+        }
         seeds.dedup();
         for round in 0..2 {
             if round == 1 {
@@ -1215,6 +1219,7 @@ impl Engine {
                 subtitle,
                 art_url: absolute_art(i.album_art.as_deref(), &ip),
                 is_stream,
+                service_id: smapi::service_id_of(i.uri.as_deref(), i.res_md.as_deref()),
             });
             if let Some((sid, acct)) = i.uri.as_deref().and_then(|u| smapi::harvest_account(u, i.res_md.as_deref())) {
                 s.accounts.insert(sid, acct);
@@ -1240,6 +1245,7 @@ impl Engine {
                     subtitle: None,
                     art_url: absolute_art(i.album_art.as_deref(), &ip),
                     is_stream: false,
+                    service_id: None,
                 };
                 s.library.insert(i.id.clone(), i);
                 li
@@ -1559,6 +1565,7 @@ impl Engine {
         self.ensure_services().await?;
         // Favorites carry each service's account details; re-read so new services show up.
         let _ = self.favorites().await;
+        self.sync_shared_credentials().await;
         let s = self.state.lock();
         // TuneIn is part of every Sonos system and needs no sign-in, so it's always offered.
         const TUNEIN: u32 = 254;
@@ -1586,8 +1593,84 @@ impl Engine {
         }
     }
 
-    pub fn forget_service(&self, sid: u32) {
+    /// Disconnects a service everywhere: removes the sign-in from this device and the speakers.
+    pub async fn forget_service(&self, sid: u32) {
         self.state.lock().creds.remove(&sid);
+        let var = shared_var(sid);
+        let args = [("VariableName", var.as_str())];
+        let ips = self.all_player_ips();
+        futures::future::join_all(ips.iter().map(|ip| self.soap.call(ip, Service::SystemProperties, "Remove", &args))).await;
+    }
+
+    fn all_player_ips(&self) -> Vec<String> {
+        self.state.lock().players.values().map(|p| p.ip.clone()).collect()
+    }
+
+    /// Keeps music-service sign-ins in the Sonos system itself, so every Sonora on the network
+    /// (Mac, iPhone, iPad, Home Assistant) shares them. Each speaker stores its own copy, so we
+    /// write to all of them and read from whichever has it. The speakers are the source of truth.
+    pub async fn sync_shared_credentials(&self) {
+        let (sids, ips) = {
+            let s = self.state.lock();
+            let sids: Vec<u32> = s
+                .services
+                .iter()
+                .filter(|d| matches!(d.auth, AuthKind::AppLink | AuthKind::DeviceLink) && (s.accounts.contains_key(&d.id) || s.creds.contains_key(&d.id)))
+                .map(|d| d.id)
+                .collect();
+            (sids, s.players.values().map(|p| p.ip.clone()).collect::<Vec<_>>())
+        };
+        if ips.is_empty() {
+            return;
+        }
+        for sid in sids {
+            let var = shared_var(sid);
+            let get_args = [("VariableName", var.as_str())];
+            let reads = futures::future::join_all(ips.iter().map(|ip| self.soap.call(ip, Service::SystemProperties, "GetString", &get_args))).await;
+            let stored: Vec<Option<ServiceCredentials>> =
+                reads.iter().map(|r| r.as_ref().ok().and_then(|a| decode_shared(sid, a.get("StringValue")))).collect();
+            let remote = stored.iter().flatten().next().cloned();
+            let local = self.state.lock().creds.get(&sid).cloned();
+            let chosen = match (remote, local) {
+                (Some(r), local) => {
+                    if local.as_ref() != Some(&r) {
+                        self.state.lock().creds.insert(sid, r.clone());
+                        if let Some(l) = self.listener.lock().clone() {
+                            l.credentials_changed(r.clone());
+                        }
+                    }
+                    r
+                }
+                (None, Some(l)) => l,
+                (None, None) => continue,
+            };
+            // Fill in speakers that are missing it (new speakers, or migrating a local sign-in).
+            let value = encode_shared(&chosen);
+            let set_args = [("VariableName", var.as_str()), ("StringValue", value.as_str())];
+            let writes = ips
+                .iter()
+                .zip(stored.iter())
+                .filter(|(_, s)| s.as_ref() != Some(&chosen))
+                .map(|(ip, _)| self.soap.call(ip, Service::SystemProperties, "SetString", &set_args));
+            futures::future::join_all(writes).await;
+        }
+    }
+
+    /// The service rejected the sign-in itself: drop it on this device and the speakers, so other
+    /// devices don't keep re-adopting a dead token.
+    async fn revoke_everywhere(&self, sid: u32) {
+        self.forget_service(sid).await;
+        if let Some(l) = self.listener.lock().clone() {
+            l.credentials_revoked(sid);
+        }
+    }
+
+    async fn publish_credentials(&self, c: &ServiceCredentials) {
+        let var = shared_var(c.service_id);
+        let value = encode_shared(c);
+        let args = [("VariableName", var.as_str()), ("StringValue", value.as_str())];
+        let ips = self.all_player_ips();
+        futures::future::join_all(ips.iter().map(|ip| self.soap.call(ip, Service::SystemProperties, "SetString", &args))).await;
     }
 
     pub async fn begin_link(&self, sid: u32) -> Result<LinkRequest> {
@@ -1629,6 +1712,7 @@ impl Engine {
                 }
                 let c = ServiceCredentials { service_id: req.service_id, token, key, device_id: req.device_id, household_id: req.household_id };
                 self.state.lock().creds.insert(c.service_id, c.clone());
+                self.publish_credentials(&c).await;
                 Ok(Some(c))
             }
             Err(SmapiFaultOrError::Fault(SmapiFault::NotLinkedRetry)) => Ok(None),
@@ -1644,7 +1728,7 @@ impl Engine {
             let (device_id, _) = self.identity().await?;
             return api.call(&d.uri, action, &device_id, None, args).await.map_err(SonosError::from);
         }
-        for _ in 0..2 {
+        for _ in 0..3 {
             let c = self
                 .state
                 .lock()
@@ -1657,15 +1741,45 @@ impl Engine {
                 Err(SmapiFaultOrError::Fault(SmapiFault::TokenRefreshed { token, key })) => {
                     let updated = ServiceCredentials { token, key, ..c };
                     self.state.lock().creds.insert(sid, updated.clone());
+                    self.publish_credentials(&updated).await;
                     if let Some(l) = self.listener.lock().clone() {
                         l.credentials_changed(updated);
                     }
                 }
-                Err(SmapiFaultOrError::Fault(SmapiFault::LoginRequired)) => {
-                    self.state.lock().creds.remove(&sid);
-                    if let Some(l) = self.listener.lock().clone() {
-                        l.credentials_revoked(sid);
+                Err(SmapiFaultOrError::Fault(SmapiFault::TokenExpired)) => {
+                    // Standard SMAPI renewal: trade the private key for a fresh token.
+                    match api.call(&d.uri, "refreshAuthToken", &c.device_id, Some((&c.token, &c.key, &c.household_id)), &[]).await {
+                        Ok(r) => {
+                            let r = r.find("refreshAuthTokenResult").unwrap_or(&r);
+                            let token = r.find("authToken").map(|e| e.text.trim().to_string()).unwrap_or_default();
+                            let key = r.find("privateKey").map(|e| e.text.trim().to_string()).unwrap_or_default();
+                            if token.is_empty() {
+                                return Err(SonosError::Unsupported(format!("{} didn't renew the sign-in; try again later.", d.name)));
+                            }
+                            let updated = ServiceCredentials { token, key: if key.is_empty() { c.key.clone() } else { key }, ..c };
+                            self.state.lock().creds.insert(sid, updated.clone());
+                            self.publish_credentials(&updated).await;
+                            if let Some(l) = self.listener.lock().clone() {
+                                l.credentials_changed(updated);
+                            }
+                        }
+                        Err(SmapiFaultOrError::Fault(SmapiFault::TokenRefreshed { token, key })) => {
+                            let updated = ServiceCredentials { token, key, ..c };
+                            self.state.lock().creds.insert(sid, updated.clone());
+                            self.publish_credentials(&updated).await;
+                            if let Some(l) = self.listener.lock().clone() {
+                                l.credentials_changed(updated);
+                            }
+                        }
+                        Err(SmapiFaultOrError::Fault(SmapiFault::LoginRequired)) => {
+                            self.revoke_everywhere(sid).await;
+                            return Err(SonosError::Unsupported(format!("{} needs you to sign in again.", d.name)));
+                        }
+                        Err(e) => return Err(e.into()),
                     }
+                }
+                Err(SmapiFaultOrError::Fault(SmapiFault::LoginRequired)) => {
+                    self.revoke_everywhere(sid).await;
                     return Err(SonosError::Unsupported(format!("{} needs you to sign in again.", d.name)));
                 }
                 Err(e) => return Err(e.into()),
@@ -1793,5 +1907,56 @@ impl Engine {
         let ip = self.any_player_ip().ok_or_else(|| not_found("speakers"))?;
         self.soap.call(&ip, Service::AlarmClock, "DestroyAlarm", &[("ID", id)]).await?;
         self.alarms().await
+    }
+}
+
+// ====================================================================== shared sign-ins
+
+fn shared_var(sid: u32) -> String {
+    format!("R_SonoraSvc{sid}")
+}
+
+/// Versioned, `|`-separated format. Speakers normalise line breaks and runs of whitespace in
+/// stored strings, so the separator must be a visible character; tokens never contain `|`.
+fn encode_shared(c: &ServiceCredentials) -> String {
+    format!("sonora2|{}|{}|{}|{}", c.token, c.key, c.device_id, c.household_id)
+}
+
+fn decode_shared(sid: u32, s: &str) -> Option<ServiceCredentials> {
+    let s = s.trim();
+    let fields: Vec<&str> = if let Some(rest) = s.strip_prefix("sonora2|") {
+        rest.split('|').collect()
+    } else if s.starts_with("sonora1") {
+        // First format: newline-separated, which the speakers turned into spaces.
+        s.split_whitespace().skip(1).collect()
+    } else {
+        return None;
+    };
+    let [token, key, device_id, household_id] = fields.as_slice() else { return None };
+    if token.is_empty() {
+        return None;
+    }
+    Some(ServiceCredentials {
+        service_id: sid,
+        token: (*token).into(),
+        key: (*key).into(),
+        device_id: (*device_id).into(),
+        household_id: (*household_id).into(),
+    })
+}
+
+#[cfg(test)]
+mod shared_tests {
+    use super::*;
+
+    #[test]
+    fn shared_credentials_roundtrip() {
+        let c = ServiceCredentials { service_id: 174, token: "eyJ.t<&>k".into(), key: "pk".into(), device_id: "34-7E:9".into(), household_id: "Sonos_X".into() };
+        assert_eq!(decode_shared(174, &encode_shared(&c)), Some(c.clone()));
+        assert_eq!(decode_shared(174, "garbage"), None);
+        assert_eq!(decode_shared(174, ""), None);
+        // What the speakers hand back for the first format: line breaks became spaces.
+        let legacy = format!("sonora1 {} {} {} {}", c.token, c.key, c.device_id, c.household_id);
+        assert_eq!(decode_shared(174, &legacy), Some(c));
     }
 }

@@ -1,4 +1,3 @@
-import AppKit
 import Observation
 import SwiftUI
 
@@ -36,7 +35,7 @@ final class Appearance {
     }
 
     var accent: Color {
-        guard let hex = accentHex, let c = Color(hex: hex) else { return Color(nsColor: .controlAccentColor) }
+        guard let hex = accentHex, let c = Color(hex: hex) else { return Platform.systemAccent }
         return c
     }
 }
@@ -56,7 +55,13 @@ extension Color {
     }
 
     var hexString: String? {
+        #if os(macOS)
         guard let c = NSColor(self).usingColorSpace(.sRGB) else { return nil }
-        return String(format: "#%02X%02X%02X", Int((c.redComponent * 255).rounded()), Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
+        #else
+        let c = UIColor(self)
+        #endif
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return String(format: "#%02X%02X%02X", Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
     }
 }

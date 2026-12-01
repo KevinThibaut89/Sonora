@@ -109,8 +109,10 @@ impl SonosController {
         self.engine.set_credentials(credentials);
     }
 
+    /// Disconnects a service on every device: removes the sign-in shared through the speakers.
     pub fn forget_service(&self, service_id: u32) {
-        self.engine.forget_service(service_id);
+        let e = self.engine.clone();
+        RT.spawn(async move { e.forget_service(service_id).await });
     }
 
     /// Sets one speaker's volume (0–100), coalesced like `set_group_volume`.

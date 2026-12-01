@@ -239,7 +239,7 @@ export class Home extends StoreElement {
 
   render() {
     const s = this.store;
-    const favs = s.favorites;
+    const favs = s.visibleFavorites;
     const music = favs.filter((i) => !isInput(i) && !isRadio(i));
     const radio = favs.filter(isRadio);
     // The same input is often saved as a favorite more than once; show it once.

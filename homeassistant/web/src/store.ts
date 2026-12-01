@@ -216,6 +216,19 @@ export class SonoraStore extends EventTarget {
     }
   }
 
+  /**
+   * Favorites from music services that are set up (signed in, or needing no sign-in), plus
+   * anything not tied to a service. Until the service list has loaded, everything shows.
+   */
+  get visibleFavorites(): LibraryItem[] {
+    if (!this.services.length) return this.favorites;
+    return this.favorites.filter((f) => {
+      if (f.serviceId == null) return true;
+      const svc = this.services.find((s) => s.id === f.serviceId);
+      return !svc || svc.linked;
+    });
+  }
+
   async loadServices() {
     try {
       this.services = await this.source.services();

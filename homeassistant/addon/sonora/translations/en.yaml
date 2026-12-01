@@ -2,3 +2,6 @@ configuration:
   log_level:
     name: Log level
     description: How much Sonora writes to the add-on log. Use "debug" when reporting a problem.
+  speakers:
+    name: Speakers
+    description: Optional speaker IP addresses. Leave empty; only needed if Sonora can't discover your speakers automatically.

@@ -46,7 +46,7 @@ struct RoomVolumesPopover: View {
             }
         }
         .padding(16)
-        .frame(width: 340)
+        .popoverWidth(340)
     }
 }
 

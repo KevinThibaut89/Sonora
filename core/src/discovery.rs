@@ -3,6 +3,7 @@
 //! (`_sonos._tcp` through the system mDNSResponder, which also works across routed
 //! VLANs with an mDNS reflector), then SSDP multicast.
 
+#[cfg(target_vendor = "apple")]
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::time::{Duration, Instant};
 
@@ -12,10 +13,14 @@ use crate::topology::ip_from_location;
 
 // ---------- Bonjour (dns_sd, part of libSystem) ----------
 
+#[cfg(target_vendor = "apple")]
 type DNSServiceRef = *mut c_void;
+#[cfg(target_vendor = "apple")]
 type BrowseReply = extern "C" fn(DNSServiceRef, u32, u32, i32, *const c_char, *const c_char, *const c_char, *mut c_void);
+#[cfg(target_vendor = "apple")]
 type ResolveReply = extern "C" fn(DNSServiceRef, u32, u32, i32, *const c_char, *const c_char, u16, u16, *const u8, *mut c_void);
 
+#[cfg(target_vendor = "apple")]
 unsafe extern "C" {
     fn DNSServiceBrowse(sd: *mut DNSServiceRef, flags: u32, if_index: u32, regtype: *const c_char, domain: *const c_char, cb: BrowseReply, ctx: *mut c_void) -> i32;
     fn DNSServiceResolve(sd: *mut DNSServiceRef, flags: u32, if_index: u32, name: *const c_char, regtype: *const c_char, domain: *const c_char, cb: ResolveReply, ctx: *mut c_void) -> i32;
@@ -24,6 +29,7 @@ unsafe extern "C" {
     fn DNSServiceRefDeallocate(sd: DNSServiceRef);
 }
 
+#[cfg(target_vendor = "apple")]
 struct Found {
     name: String,
     regtype: String,
@@ -31,6 +37,7 @@ struct Found {
     if_index: u32,
 }
 
+#[cfg(target_vendor = "apple")]
 extern "C" fn on_browse(_: DNSServiceRef, flags: u32, if_index: u32, err: i32, name: *const c_char, regtype: *const c_char, domain: *const c_char, ctx: *mut c_void) {
     const ADD: u32 = 0x2;
     if err != 0 || flags & ADD == 0 {
@@ -42,6 +49,7 @@ extern "C" fn on_browse(_: DNSServiceRef, flags: u32, if_index: u32, err: i32, n
     out.push(Found { name: s(name), regtype: s(regtype), domain: s(domain), if_index });
 }
 
+#[cfg(target_vendor = "apple")]
 extern "C" fn on_resolve(_: DNSServiceRef, _: u32, _: u32, err: i32, _: *const c_char, _: *const c_char, _: u16, txt_len: u16, txt: *const u8, ctx: *mut c_void) {
     if err != 0 || txt.is_null() {
         return;
@@ -68,6 +76,7 @@ fn parse_txt_location(mut bytes: &[u8]) -> Option<String> {
     None
 }
 
+#[cfg(target_vendor = "apple")]
 /// Waits for the service's socket to become readable, then lets dns_sd dispatch callbacks.
 fn pump(sd: DNSServiceRef, timeout: Duration) -> bool {
     let fd = unsafe { DNSServiceRefSockFD(sd) };
@@ -84,6 +93,7 @@ fn pump(sd: DNSServiceRef, timeout: Duration) -> bool {
     }
 }
 
+#[cfg(target_vendor = "apple")]
 /// Blocking Bonjour lookup returning speaker IPs (from the TXT `location` key).
 pub fn bonjour_ips(timeout: Duration) -> Vec<String> {
     let regtype = CString::new("_sonos._tcp").unwrap();
@@ -131,6 +141,92 @@ pub fn bonjour_ips(timeout: Duration) -> Vec<String> {
         }
         if ips.len() >= 3 {
             break; // plenty of seeds
+        }
+    }
+    ips
+}
+
+/// Everywhere without Apple's Bonjour (Linux, e.g. the Home Assistant app): our own mDNS query.
+#[cfg(not(target_vendor = "apple"))]
+pub fn bonjour_ips(timeout: Duration) -> Vec<String> {
+    mdns_ips(timeout)
+}
+
+// ---------- Plain mDNS (portable) ----------
+
+/// DNS question for `name` (PTR, class IN), as an mDNS multicast query.
+fn ptr_query(name: &str) -> Vec<u8> {
+    let mut q = vec![0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    for label in name.split('.') {
+        q.push(label.len() as u8);
+        q.extend_from_slice(label.as_bytes());
+    }
+    q.extend_from_slice(&[0, 0, 12, 0, 1]);
+    q
+}
+
+/// Sonos answers with a TXT record holding `location=http://<ip>:1400/…`; scanning the raw packet
+/// for it avoids a full DNS parser (and its name-compression edge cases).
+fn scan_locations(pkt: &[u8]) -> Vec<String> {
+    let needle = b"location=http://";
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + needle.len() <= pkt.len() {
+        if &pkt[i..i + needle.len()] == needle {
+            let start = i + "location=".len();
+            let end = pkt[start..].iter().position(|b| !(0x21..0x7f).contains(b)).map(|e| start + e).unwrap_or(pkt.len());
+            if let Some(ip) = std::str::from_utf8(&pkt[start..end]).ok().and_then(ip_from_location) {
+                if !out.contains(&ip) {
+                    out.push(ip);
+                }
+            }
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Blocking multicast-DNS lookup for `_sonos._tcp`, sharing port 5353 with any system responder.
+/// Works across VLANs when the router reflects mDNS (as it must for Sonos apps to work there).
+pub fn mdns_ips(timeout: Duration) -> Vec<String> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    use std::net::{Ipv4Addr, SocketAddrV4};
+    let group = Ipv4Addr::new(224, 0, 0, 251);
+    let Ok(sock) = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP)) else { return Vec::new() };
+    let _ = sock.set_reuse_address(true);
+    #[cfg(unix)]
+    let _ = sock.set_reuse_port(true);
+    if sock.bind(&SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 5353).into()).is_err() {
+        return Vec::new();
+    }
+    let _ = sock.join_multicast_v4(&group, &Ipv4Addr::UNSPECIFIED);
+    let _ = sock.set_multicast_loop_v4(false);
+    let _ = sock.set_read_timeout(Some(Duration::from_millis(150)));
+    let sock: std::net::UdpSocket = sock.into();
+    let query = ptr_query("_sonos._tcp.local");
+    let dest = SocketAddrV4::new(group, 5353);
+    let deadline = Instant::now() + timeout;
+    let mut ips: Vec<String> = Vec::new();
+    let mut first: Option<Instant> = None;
+    let mut sent: Option<Instant> = None;
+    let mut buf = [0u8; 9000];
+    while Instant::now() < deadline {
+        if sent.is_none_or(|t| t.elapsed() > Duration::from_millis(900)) {
+            let _ = sock.send_to(&query, dest);
+            sent = Some(Instant::now());
+        }
+        if let Ok((n, _)) = sock.recv_from(&mut buf) {
+            for ip in scan_locations(&buf[..n]) {
+                if !ips.contains(&ip) {
+                    ips.push(ip);
+                    first.get_or_insert_with(Instant::now);
+                }
+            }
+        }
+        if first.is_some_and(|t| t.elapsed() > Duration::from_millis(700)) {
+            break;
         }
     }
     ips
@@ -232,6 +328,15 @@ fn collect_service_types(el: &crate::xml::Element) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mdns_packet_helpers() {
+        let q = ptr_query("_sonos._tcp.local");
+        assert_eq!(&q[12..19], b"\x06_sonos");
+        let mut pkt = vec![0u8; 20];
+        pkt.extend_from_slice(b"\x3flocation=http://192.168.1.71:1400/xml/device_description.xml\x0avers=5");
+        assert_eq!(scan_locations(&pkt), vec!["192.168.1.71".to_string()]);
+    }
 
     #[test]
     fn txt_location() {

@@ -20,7 +20,9 @@ struct QueueCard: View {
                         Button("Clear Queue", role: .destructive) { store.clearQueue() }
                             .disabled(store.queue.isEmpty)
                     } label: { Image(systemName: "ellipsis.circle") }
+                    #if os(macOS)
                     .menuStyle(.button)
+                    #endif
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
@@ -33,7 +35,12 @@ struct QueueCard: View {
             QueueList()
         }
         // Grow with the queue (rows ≈ 50 pt), up to a comfortable maximum.
+        #if os(macOS)
         .frame(width: 360, height: min(540, 110 + CGFloat(max(store.queue.count, 2)) * 50))
+        #else
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        #endif
     }
 }
 
@@ -44,12 +51,13 @@ struct HomeView: View {
     private func isInput(_ i: LibraryItem) -> Bool { i.subtitle == "Line-In" }
 
     var body: some View {
-        let music = store.favorites.filter { !$0.isStream }
-        let radio = store.favorites.filter { $0.isStream && !isInput($0) }
-        let inputs = store.favorites.filter(isInput)
+        let favorites = store.visibleFavorites
+        let music = favorites.filter { !$0.isStream }
+        let radio = favorites.filter { $0.isStream && !isInput($0) }
+        let inputs = favorites.filter(isInput)
         ScrollView {
             VStack(alignment: .leading, spacing: 34) {
-                if store.favorites.isEmpty && store.playlists.isEmpty {
+                if store.visibleFavorites.isEmpty && store.playlists.isEmpty {
                     ContentUnavailableView("No Favorites Yet", systemImage: "star",
                                            description: Text("Search for music, or add favorites in the Sonos app."))
                 }
@@ -131,10 +139,12 @@ struct QueueList: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollEdgeEffectStyle(.soft, for: .top)
+            #if os(macOS)
             .contextMenu(forSelectionType: UInt32.self) { _ in } primaryAction: { ids in
                 if let p = ids.first { store.playQueue(at: p) }
             }
             .onDeleteCommand { store.removeFromQueue(Array(selection)); selection = [] }
+            #endif
             .safeAreaInset(edge: .bottom) {
                 HStack {
                     Text("\(store.queue.count) \(store.queue.count == 1 ? "song" : "songs") · \(Format.time(Double(store.queue.reduce(0) { $0 + Int($1.durationSecs) })))")

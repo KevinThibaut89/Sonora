@@ -18,7 +18,11 @@ panel_title: Sonora
 homeassistant: "2024.1.0"
 options:
   log_level: info
+  speakers: []
 schema:
   log_level: list(trace|debug|info|warning|error)?
+  # Optional speaker IP addresses, only needed if automatic discovery (mDNS) can't reach them.
+  speakers:
+    - str?
 # Prebuilt images (recommended, see DOCS.md): uncomment once published.
 # image: ghcr.io/OWNER/sonora-addon

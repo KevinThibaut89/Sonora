@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import Observation
 import SwiftUI
 
@@ -165,11 +165,22 @@ final class SonosStore {
         enabledSourceIDs = set
     }
 
+    /// Favorites from sources switched on in Settings ▸ Sources, plus anything not tied to a
+    /// service (inputs, radio directories Sonos plays without an account). Until the service list
+    /// has loaded, everything shows.
+    var visibleFavorites: [LibraryItem] {
+        guard !services.isEmpty else { return favorites }
+        return favorites.filter { item in
+            guard let sid = item.serviceId, let s = services.first(where: { $0.id == sid }) else { return true }
+            return isEnabled(s)
+        }
+    }
+
     /// What the search source menu offers.
     var searchSources: [MusicService] { services.filter { isEnabled($0) } }
 
     /// Small logos for each service (loaded from the service's own website).
-    private(set) var serviceIcons: [UInt32: NSImage] = [:]
+    private(set) var serviceIcons: [UInt32: PlatformImage] = [:]
 
     private func loadServiceIcons() async {
         for s in services where serviceIcons[s.id] == nil {
@@ -193,7 +204,7 @@ final class SonosStore {
             do {
                 let req = try await c.beginLink(serviceId: service.id)
                 linking = req
-                if let url = URL(string: req.url) { NSWorkspace.shared.open(url) }
+                if let url = URL(string: req.url) { Platform.open(url) }
                 for _ in 0..<150 {
                     try await Task.sleep(for: .seconds(2))
                     guard linking?.code == req.code else { return }

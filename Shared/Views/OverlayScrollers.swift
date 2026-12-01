@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 
@@ -56,3 +57,5 @@ extension View {
         background(OverlayScrollers().frame(width: 0, height: 0))
     }
 }
+
+#endif

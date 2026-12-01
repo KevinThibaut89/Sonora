@@ -61,6 +61,13 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(String::as_str).unwrap_or("list");
 
+    if cmd == "mdns" {
+        // Tests the portable mDNS discovery used where Apple's Bonjour isn't available.
+        let t = std::time::Instant::now();
+        let ips = sonora_core::discovery::mdns_ips(Duration::from_secs(4));
+        println!("mdns found {:?} in {:?}", ips, t.elapsed());
+        return;
+    }
     let cache = std::env::temp_dir().join("sonora-cli");
     let ctl = SonosController::new(Some(cache.to_string_lossy().into_owned()));
     let (tx, rx) = mpsc::channel();
@@ -155,6 +162,8 @@ fn main() {
         }),
         "search" => {
             let sid: u32 = args.get(1).and_then(|s| s.parse().ok()).expect("service id");
+            // Loads shared sign-ins from the speakers first, like the apps do.
+            let _ = block(ctl.music_services());
             let term = args[2..].join(" ");
             let cats = block(ctl.search_categories(sid)).expect("categories");
             for c in cats {
