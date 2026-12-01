@@ -1,0 +1,8 @@
+/target
+/build
+/SonoraCore.xcframework
+/App/Generated
+*.xcodeproj
+xcuserdata/
+DerivedData/
+.DS_Store
