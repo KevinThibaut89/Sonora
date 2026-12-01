@@ -16,17 +16,14 @@ No add-on or extra service is needed.
   speaker's `number.*_bass` / `*_treble` and `switch.*_loudness` / `*_night_sound` /
   `*_speech_enhancement` / `*_crossfade` entities and the `switch.sonos_alarm_*` entities.
 
-## Install with HACS (custom repository)
+## Install with HACS
 
-1. HACS → ⋮ → **Custom repositories** → add the repository URL with category **Dashboard**
-   (called *Lovelace*/*Plugin* in older HACS versions).
-2. Search for **Sonora Card**, **Download**, and reload the browser when asked.
-3. HACS adds the resource `/hacsfiles/sonora-card/sonora-card.js` for you.
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=KevinThibaut89&repository=Sonora&category=plugin)
 
-> HACS reads `hacs.json` from the **root** of a repository and the card file from its `dist/`
-> folder or from a GitHub release asset named `sonora-card.js`. Publish this folder
-> (`homeassistant/card`) as its own repository, or copy `hacs.json` to the repository root and
-> attach `dist/sonora-card.js` to each GitHub release.
+1. Click the button above (or in HACS: ⋮ → **Custom repositories** → add
+   `https://github.com/KevinThibaut89/Sonora` with type **Dashboard**).
+2. **Download** Sonora Card and reload the browser when asked. HACS registers the dashboard
+   resource for you, and offers updates whenever a new release is published.
 
 ## Manual install
 

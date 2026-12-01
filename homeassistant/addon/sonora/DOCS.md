@@ -65,7 +65,7 @@ folder a complete Docker build context.
   server on the device; on a Raspberry Pi this takes a long time (30+ minutes) and needs about 2 GB
   of free memory.
 - **Prebuilt images (recommended):** run `prepare.sh` in CI, build multi-arch images with
-  `docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/OWNER/sonora-addon:0.1.0 .`,
+  `docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/kevinthibaut89/sonora-addon:0.1.0 .`,
   push them, and uncomment `image:` in `config.yaml`.
 
 ## Troubleshooting

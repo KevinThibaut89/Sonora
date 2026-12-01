@@ -3,5 +3,5 @@
 # Settings → Add-ons → Add-on Store → ⋮ → Repositories. See homeassistant/README.md for the two
 # ways to publish it (a dedicated add-on repository, or a copy at the root of this repository).
 name: Sonora
-url: https://github.com/OWNER/Sonora
+url: https://github.com/KevinThibaut89/Sonora
 maintainer: Sonora

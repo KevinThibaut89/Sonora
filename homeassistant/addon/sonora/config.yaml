@@ -2,7 +2,7 @@ name: Sonora
 version: "0.1.0"
 slug: sonora
 description: A beautiful, complete Sonos controller in your Home Assistant sidebar.
-url: https://github.com/OWNER/Sonora/tree/main/homeassistant/addon/sonora
+url: https://github.com/KevinThibaut89/Sonora/tree/main/homeassistant/addon/sonora
 arch:
   - aarch64
   - amd64
@@ -25,4 +25,4 @@ schema:
   speakers:
     - str?
 # Prebuilt images (recommended, see DOCS.md): uncomment once published.
-# image: ghcr.io/OWNER/sonora-addon
+# image: ghcr.io/kevinthibaut89/sonora-addon
