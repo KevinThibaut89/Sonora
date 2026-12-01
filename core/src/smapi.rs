@@ -9,6 +9,7 @@ use crate::xml::{self, Element};
 const NS: &str = "http://www.sonos.com/Services/1.1";
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub enum AuthKind {
     Anonymous,
     AppLink,
@@ -85,6 +86,7 @@ pub fn harvest_account(uri: &str, didl: Option<&str>) -> Option<(u32, AccountRef
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct ServiceCredentials {
     pub service_id: u32,
     pub token: String,
@@ -94,6 +96,7 @@ pub struct ServiceCredentials {
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct LinkRequest {
     pub service_id: u32,
     /// Open this in the browser so the user can sign in.
@@ -108,6 +111,7 @@ pub struct LinkRequest {
 
 /// A search scope offered by a service (Songs, Artists, Stations, Podcasts, …).
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct SearchCategory {
     pub id: String,
     pub title: String,
@@ -175,6 +179,7 @@ pub fn default_categories() -> Vec<CategoryMapping> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub enum MediaKind {
     Track,
     Album,
@@ -185,6 +190,7 @@ pub enum MediaKind {
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct MediaItem {
     pub service_id: u32,
     pub id: String,
