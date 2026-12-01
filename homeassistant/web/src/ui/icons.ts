@@ -58,6 +58,8 @@ import {
   mdiWifiOff,
   mdiAlertCircleOutline,
   mdiOpenInNew,
+  mdiChevronLeft,
+  mdiChevronRight,
 } from '@mdi/js';
 import type { MediaKind, Player, RoomGroup, SourceKind } from '../model';
 
@@ -83,6 +85,8 @@ export const I = {
   search: mdiMagnify,
   close: mdiClose,
   up: mdiChevronUp,
+  left: mdiChevronLeft,
+  right: mdiChevronRight,
   down: mdiChevronDown,
   radio: mdiAccessPoint,
   tv: mdiTelevision,

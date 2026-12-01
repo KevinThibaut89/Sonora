@@ -124,6 +124,13 @@ export class SonoraApp extends LitElement {
         font: inherit;
         font-size: 14px;
       }
+      /* Our own clear button replaces the browser's built-in one. */
+      .search input::-webkit-search-cancel-button,
+      .search input::-webkit-search-decoration {
+        -webkit-appearance: none;
+        appearance: none;
+        display: none;
+      }
       .search input::placeholder {
         color: var(--so-tertiary);
       }

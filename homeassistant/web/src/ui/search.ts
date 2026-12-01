@@ -6,6 +6,7 @@ import { I, icon, mediaKindIcon } from './icons';
 import { shared } from './styles';
 import './artwork';
 import './library';
+import './strip';
 
 interface Section {
   category: SearchCategory;
@@ -54,16 +55,6 @@ export class Search extends StoreElement {
         display: flex;
         flex-direction: column;
         gap: 12px;
-      }
-      .strip {
-        display: grid;
-        grid-auto-flow: column;
-        grid-auto-columns: 140px;
-        gap: 16px;
-        overflow-x: auto;
-        padding-bottom: 6px;
-        scrollbar-width: thin;
-        scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
       }
       .tracks {
         display: grid;
@@ -292,11 +283,14 @@ export class Search extends StoreElement {
     </button>`;
   }
 
-  private items(list: MediaItem[]) {
+  private items(list: MediaItem[], heading = '') {
     const tracks = list.filter((m) => m.kind === 'track');
     const rest = list.filter((m) => m.kind !== 'track');
-    return html`${rest.length ? html`<div class="strip">${rest.map((m) => this.tile(m))}</div>` : nothing}
-    ${tracks.length ? html`<div class="tracks">${tracks.map((m) => this.trackRow(m))}</div>` : nothing}`;
+    return html`${rest.length ? html`<so-strip .heading=${heading}>${rest.map((m) => this.tile(m))}</so-strip>` : nothing}
+    ${tracks.length
+      ? html`${!rest.length && heading ? html`<div class="headline">${heading}</div>` : nothing}
+          <div class="tracks">${tracks.map((m) => this.trackRow(m))}</div>`
+      : nothing}`;
   }
 
   private browseView() {
@@ -337,8 +331,7 @@ export class Search extends StoreElement {
       </div>
       ${matches.length
         ? html`<section>
-            <div class="headline">In Your Sonos Favorites</div>
-            <div class="strip">${matches.map((i) => html`<so-tile .store=${s} .item=${i}></so-tile>`)}</div>
+            <so-strip heading="In Your Sonos Favorites">${matches.map((i) => html`<so-tile .store=${s} .item=${i}></so-tile>`)}</so-strip>
           </section>`
         : nothing}
       ${svc && !svc.linked
@@ -362,7 +355,7 @@ export class Search extends StoreElement {
               : nothing
             : this.sections.length === 0
               ? html`<div class="secondary">No results for “${this.query.trim()}”.</div>`
-              : this.sections.map((sec) => html`<section><div class="headline">${sec.category.title}</div>${this.items(sec.items)}</section>`)}
+              : this.sections.map((sec) => html`<section>${this.items(sec.items, sec.category.title)}</section>`)}
     `;
   }
 }
