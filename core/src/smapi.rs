@@ -206,6 +206,7 @@ pub struct MediaItem {
     /// SMAPI item type (`stream`, `program`, `track`, …), kept to build the right URI.
     pub item_type: String,
     /// A playlist the user owns on the service, which accepts new tracks (`readOnly="false"`).
+    #[cfg_attr(feature = "serde", serde(default))]
     pub editable: bool,
 }
 

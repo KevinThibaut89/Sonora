@@ -7,12 +7,15 @@ struct RootView: View {
     @State private var showNowPlaying = false
     @State private var query = ""
 
-    enum AppTab: Hashable { case home, rooms, search }
+    enum AppTab: Hashable { case home, library, rooms, search }
 
     var body: some View {
         TabView(selection: $tab) {
             Tab("Home", systemImage: "house.fill", value: AppTab.home) {
                 NavigationStack { HomeScreen() }
+            }
+            Tab("Library", systemImage: "music.note.square.stack.fill", value: AppTab.library) {
+                NavigationStack { LibraryScreen() }
             }
             Tab("Rooms", systemImage: "hifispeaker.2.fill", value: AppTab.rooms) {
                 NavigationStack { RoomsScreen(onOpen: { showNowPlaying = true }) }
@@ -115,6 +118,32 @@ struct HomeScreen: View {
             }
             .sheet(isPresented: $showSettings) { SettingsScreen() }
             .refreshable { await store.loadLibrary() }
+    }
+}
+
+// MARK: - Library
+
+struct LibraryScreen: View {
+    var body: some View {
+        List {
+            ForEach(LibraryPage.library) { p in
+                NavigationLink(value: p) {
+                    Label(p.title, systemImage: p.symbol).font(.title3)
+                }
+                .listRowBackground(Color.clear)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(ScreenBackdrop())
+        .navigationTitle("Library")
+        .navigationDestination(for: LibraryPage.self) { p in
+            Group {
+                if p == .playlists { PlaylistsView() } else { CollectionView(page: p) }
+            }
+            .background(ScreenBackdrop())
+            .navigationTitle(p.title)
+        }
     }
 }
 

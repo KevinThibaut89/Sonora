@@ -60,6 +60,16 @@ import {
   mdiOpenInNew,
   mdiChevronLeft,
   mdiChevronRight,
+  mdiDragHorizontalVariant,
+  mdiEyeOutline,
+  mdiEyeOffOutline,
+  mdiMinus,
+  mdiPencilOutline,
+  mdiStarPlusOutline,
+  mdiStarOffOutline,
+  mdiContentSaveOutline,
+  mdiArrowUp,
+  mdiArrowDown,
 } from '@mdi/js';
 import type { MediaKind, Player, RoomGroup, SourceKind } from '../model';
 
@@ -111,6 +121,16 @@ export const I = {
   artist: mdiAccountMusic,
   alert: mdiAlertCircleOutline,
   external: mdiOpenInNew,
+  drag: mdiDragHorizontalVariant,
+  eye: mdiEyeOutline,
+  eyeOff: mdiEyeOffOutline,
+  minus: mdiMinus,
+  pencil: mdiPencilOutline,
+  favoriteAdd: mdiStarPlusOutline,
+  favoriteRemove: mdiStarOffOutline,
+  save: mdiContentSaveOutline,
+  arrowUp: mdiArrowUp,
+  arrowDown: mdiArrowDown,
 };
 
 export function icon(path: string, size = 20): SVGTemplateResult {

@@ -78,3 +78,32 @@ struct HomeLayout: Codable, Equatable, Sendable {
         tiles[section.rawValue] = ids
     }
 }
+
+/// Sidebar destinations (Mac, iPad) and the Library tab's pages (iPhone).
+enum LibraryPage: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case home, playlists, artists, albums, songs
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: "Home"
+        case .playlists: "Playlists"
+        case .artists: "Artists"
+        case .albums: "Albums"
+        case .songs: "Songs"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .home: "house"
+        case .playlists: "music.note.list"
+        case .artists: "music.microphone"
+        case .albums: "square.stack"
+        case .songs: "music.note"
+        }
+    }
+
+    static let library: [LibraryPage] = [.playlists, .artists, .albums, .songs]
+}

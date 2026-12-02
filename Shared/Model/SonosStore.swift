@@ -33,10 +33,16 @@ final class SonosStore {
     #endif
     /// The user's own playlists per service (TIDAL, …), for "Add to Playlist".
     var servicePlaylists: [UInt32: [MediaItem]] = [:]
+    /// Each service's "My Collection" folders (albums, songs, artists…), found by browsing its root.
+    var collections: [UInt32: [LibraryPage: MediaItem]] = [:]
+    /// Loaded contents of those folders, keyed by `"sid/page"`.
+    var collectionItems: [String: [MediaItem]] = [:]
     /// Pending UI requests raised from menus, presented by the root view.
     var namePrompt: NamePrompt?
     var confirmation: ConfirmRequest?
     var openPlaylist: LibraryItem?
+    /// The song highlighted in search / browse results (Mac: click selects, double-click plays).
+    var selectedMediaId: String?
     /// Bumped to move keyboard focus to the search field (or open the Search tab on iOS).
     var focusSearchToken = 0
 
@@ -303,10 +309,16 @@ final class SonosStore {
 
     func addRecentSearch(_ term: String) {
         let t = term.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        recentSearches.removeAll { $0.caseInsensitiveCompare(t) == .orderedSame }
+        guard t.count >= 2 else { return }
+        // Typing "daft punk" shouldn't leave "daft" behind: a longer search replaces its prefixes.
+        recentSearches.removeAll { $0.caseInsensitiveCompare(t) == .orderedSame || t.lowercased().hasPrefix($0.lowercased()) }
         recentSearches.insert(t, at: 0)
-        recentSearches = Array(recentSearches.prefix(8))
+        recentSearches = Array(recentSearches.prefix(10))
+        UserDefaults.standard.set(recentSearches, forKey: "recentSearches")
+    }
+
+    func removeRecentSearch(_ term: String) {
+        recentSearches.removeAll { $0 == term }
         UserDefaults.standard.set(recentSearches, forKey: "recentSearches")
     }
 

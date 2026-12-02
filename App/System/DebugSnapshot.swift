@@ -107,6 +107,12 @@ enum DebugSnapshot {
         }
         if let path = ProcessInfo.processInfo.environment["SONORA_CAPTURE"] {
             let delay = Double(ProcessInfo.processInfo.environment["SONORA_CAPTURE_DELAY"] ?? "") ?? 6
+            // A capture run must not react to the user's own clicks while it is on screen.
+            for i in 0..<Int(delay * 10) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.1) {
+                    for w in NSApp.windows { w.ignoresMouseEvents = true }
+                }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 // Main window to `path`; popovers and other panels to path-1.png, path-2.png …
                 let visible = NSApp.windows.filter { $0.isVisible && $0.frame.width > 120 && $0.frame.height > 60 }
@@ -117,6 +123,7 @@ enum DebugSnapshot {
                     extra += 1
                 }
                 fflush(stdout)
+                if ProcessInfo.processInfo.environment["SONORA_CAPTURE_QUIT"] != nil { exit(0) }
             }
         }
         guard let prefix = ProcessInfo.processInfo.environment["SONORA_SNAPSHOT"] else { return }

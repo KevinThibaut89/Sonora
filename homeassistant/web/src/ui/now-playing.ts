@@ -68,6 +68,12 @@ export class NowPlaying extends StoreElement {
         font-size: 14px;
         color: rgba(255, 255, 255, 0.55);
       }
+      .from {
+        margin-top: 4px;
+        font-size: 14px;
+        font-weight: 500;
+        color: rgba(255, 255, 255, 0.72);
+      }
       .source {
         margin-top: 6px;
         font-size: 12px;
@@ -132,6 +138,7 @@ export class NowPlaying extends StoreElement {
         <div class="title">${t?.title || 'Nothing Playing'}</div>
         ${t?.artist ? html`<div class="artist ellipsis">${t.artist}</div>` : nothing}
         ${album && album !== t?.title && album !== t?.artist ? html`<div class="album ellipsis">${album}</div>` : nothing}
+        ${g.playingFrom ? html`<div class="from ellipsis">Playing from ${g.playingFrom.kind} · ${g.playingFrom.title}</div>` : nothing}
         ${sourceLabel && sourceLabel !== album ? html`<div class="source">${g.name} · ${sourceLabel}</div>` : html`<div class="source">${g.name}</div>`}
         ${next && g.source === 'queue' && next.title
           ? html`<div class="next glass">

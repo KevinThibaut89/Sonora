@@ -105,6 +105,11 @@ export class PlayerBar extends StoreElement {
         font-size: 13px;
         color: var(--so-secondary);
       }
+      .from {
+        font-size: 11px;
+        color: var(--so-secondary);
+        opacity: 0.8;
+      }
       .pill {
         max-width: 100%;
         flex: 0 1 auto;
@@ -188,6 +193,9 @@ export class PlayerBar extends StoreElement {
       <div class="meta">
         <div class="title ellipsis">${t?.title || 'Nothing Playing'}</div>
         ${sub && sub !== t?.title ? html`<div class="sub ellipsis">${sub}</div>` : nothing}
+        ${g.playingFrom
+          ? html`<div class="from ellipsis" title="Playing from ${g.playingFrom.kind} ${g.playingFrom.title}">${g.playingFrom.kind} · ${g.playingFrom.title}</div>`
+          : nothing}
       </div>`;
   }
 

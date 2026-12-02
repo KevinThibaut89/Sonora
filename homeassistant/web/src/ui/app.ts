@@ -16,6 +16,7 @@ import './queue';
 import './now-playing';
 import './search';
 import './appearance';
+import './editing';
 
 const WIDTHS: Record<PopoverRequest['kind'], number> = {
   rooms: 360,
@@ -23,9 +24,15 @@ const WIDTHS: Record<PopoverRequest['kind'], number> = {
   clock: 340,
   queue: 380,
   appearance: 320,
-  item: 240,
-  media: 240,
+  item: 250,
+  media: 250,
+  playlist: 400,
+  prompt: 290,
+  confirm: 290,
 };
+
+/** Small menus stay anchored popovers on phones; everything else becomes a sheet. */
+const SMALL = new Set<PopoverRequest['kind']>(['item', 'media', 'prompt', 'confirm']);
 
 /**
  * The whole Sonora UI for one household, sized to its container (a dashboard card, the add-on
@@ -311,6 +318,13 @@ export class SonoraApp extends LitElement {
         animation: fadein 0.2s;
         cursor: pointer;
       }
+      .toast.notice {
+        background: var(--so-glass-strong);
+        border-color: var(--so-hairline);
+      }
+      .toast.notice .icon {
+        color: #30d158;
+      }
       .offline-banner {
         font-size: 12px;
         color: var(--so-secondary);
@@ -333,6 +347,7 @@ export class SonoraApp extends LitElement {
     this.addEventListener('so-popover-close', this.onPopoverClose);
     this.addEventListener('toggle-expanded', this.onToggleExpanded);
     this.addEventListener('keydown', this.onKey);
+    this.addEventListener('so-focus-search', this.onFocusSearch);
     if (this.keyboard) window.addEventListener('keydown', this.onGlobalKey);
     this.store?.start();
   }
@@ -344,6 +359,7 @@ export class SonoraApp extends LitElement {
     this.removeEventListener('so-popover-close', this.onPopoverClose);
     this.removeEventListener('toggle-expanded', this.onToggleExpanded);
     this.removeEventListener('keydown', this.onKey);
+    this.removeEventListener('so-focus-search', this.onFocusSearch);
     window.removeEventListener('keydown', this.onGlobalKey);
     this.store?.stop();
   }
@@ -418,10 +434,33 @@ export class SonoraApp extends LitElement {
     this.expanded = !this.expanded;
     this.store?.save('expanded', this.expanded ? '1' : '0');
   };
+  /** A click on empty space in Home (not on a tile, button or field) ends editing. */
+  private onHomeBackground = (e: Event) => {
+    const home = this.renderRoot.querySelector('so-home');
+    if (!home?.isEditing) return;
+    const interactive = e.composedPath().some(
+      (t) => t instanceof HTMLElement && (t.matches('button, input, a, [role="button"], so-tile, [data-id]') || t.hasAttribute('data-nodrag')),
+    );
+    if (!interactive) home.setEditing(false);
+  };
+
+  /** Favorites are added from search results: "Add" tiles bring the search field into focus. */
+  private onFocusSearch = () => {
+    this.pop = null;
+    const input = this.renderRoot.querySelector<HTMLInputElement>('.search input');
+    input?.focus();
+    input?.select();
+  };
   private onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
-      if (this.pop) this.pop = null;
-      else if (this.query) this.query = '';
+      // Handled here: Home's own Escape (end editing) waits for the next press.
+      if (this.pop) {
+        this.pop = null;
+        e.preventDefault();
+      } else if (this.query) {
+        this.query = '';
+        e.preventDefault();
+      }
     }
   };
   private onGlobalKey = (e: KeyboardEvent) => {
@@ -454,16 +493,41 @@ export class SonoraApp extends LitElement {
       case 'appearance':
         return html`<so-appearance .value=${this.look} @appearance-change=${this.onAppearance}></so-appearance>`;
       case 'item':
-        return html`<so-item-menu .store=${s} .item=${r.item}></so-item-menu>`;
+        return html`<so-item-menu .store=${s} .item=${r.item} .anchor=${this.pop?.anchor}></so-item-menu>`;
       case 'media':
         return html`<so-media-menu .store=${s} .item=${r.item}></so-media-menu>`;
+      case 'playlist':
+        return html`<so-playlist-detail .store=${s} .item=${r.item}></so-playlist-detail>`;
+      case 'prompt':
+        return html`<so-prompt
+          heading=${r.heading}
+          placeholder=${r.placeholder ?? 'Name'}
+          .value=${r.value ?? ''}
+          confirmLabel=${r.confirmLabel}
+          @submit=${(e: CustomEvent<string>) => {
+            this.pop = null;
+            r.run(e.detail);
+          }}
+          @cancel=${() => (this.pop = null)}
+        ></so-prompt>`;
+      case 'confirm':
+        return html`<so-confirm
+          heading=${r.heading}
+          message=${r.message ?? ''}
+          confirmLabel=${r.confirmLabel}
+          @confirm=${() => {
+            this.pop = null;
+            r.run();
+          }}
+          @cancel=${() => (this.pop = null)}
+        ></so-confirm>`;
     }
   }
 
   private renderPopover() {
     const p = this.pop;
     if (!p || !this.store) return nothing;
-    const sheet = this.width < 560 && p.request.kind !== 'item' && p.request.kind !== 'media';
+    const sheet = this.width < 560 && !SMALL.has(p.request.kind);
     const host = this.getBoundingClientRect();
     const a = p.anchor.getBoundingClientRect();
     const w = Math.min(WIDTHS[p.request.kind], this.width - 20);
@@ -471,7 +535,10 @@ export class SonoraApp extends LitElement {
     const left = Math.max(10, Math.min(cx - w / 2, this.width - w - 10));
     const below = a.top + a.height / 2 - host.top < this.height / 2;
     let style: string;
-    if (below) {
+    if (p.request.kind === 'playlist') {
+      // A track list wants height: use the whole space below the top bar.
+      style = `left:${left}px;top:54px;width:${w}px;max-height:${this.height - 64}px;--origin:top center`;
+    } else if (below) {
       const top = a.bottom - host.top + 8;
       style = `left:${left}px;top:${top}px;width:${w}px;max-height:${this.height - top - 10}px;--origin:top center`;
     } else {
@@ -479,11 +546,13 @@ export class SonoraApp extends LitElement {
       style = `left:${left}px;bottom:${bottom}px;width:${w}px;max-height:${this.height - bottom - 10}px;--origin:bottom center`;
     }
     const isQueue = p.request.kind === 'queue';
+    // Up Next sizes to its content (it can grow, e.g. with the Save as Playlist field), up to 540 px.
+    if (isQueue && !sheet) style = style.replace(/max-height:([\d.]+)px/, (_, v) => `max-height:${Math.min(540, Number(v))}px`);
     return html`<div class="scrim ${sheet ? 'sheet' : ''}" @click=${() => (this.pop = null)}></div>
       <div class="pop ${sheet ? 'sheet' : ''}" style=${style} role="dialog">
         ${sheet ? html`<div class="grabber"></div>` : nothing}
         ${isQueue
-          ? html`<div style="display:flex;flex-direction:column;min-height:0;height:${sheet ? 'auto' : Math.min(540, 140 + Math.max(this.store.queue.length, 2) * 50) + 'px'};max-height:inherit">
+          ? html`<div style="display:flex;flex-direction:column;min-height:0;height:auto;max-height:inherit">
               ${this.popContent(p.request)}
             </div>`
           : html`<div class="scroll">${this.popContent(p.request)}</div>`}
@@ -503,7 +572,7 @@ export class SonoraApp extends LitElement {
         if (s.selectedGroup) {
           return this.expanded
             ? html`<so-now-playing class="fade" .store=${s} .width=${this.width} .height=${this.height - 170}></so-now-playing>`
-            : html`<div class="scroller scroll"><so-home class="fade" .store=${s} .width=${this.width - 48}></so-home></div>`;
+            : html`<div class="scroller scroll" @click=${this.onHomeBackground}><so-home class="fade" .store=${s} .width=${this.width - 48}></so-home></div>`;
         }
         return html`<div class="state"><div class="big">No Rooms</div><div class="secondary">No Sonos rooms were found.</div></div>`;
       case 'unreachable':
@@ -582,7 +651,9 @@ export class SonoraApp extends LitElement {
       ${this.renderPopover()}
       ${s.errorMessage
         ? html`<div class="toast" role="alert" @click=${() => s.dismissError()}>${icon(I.alert, 18)}<span class="ellipsis">${s.errorMessage}</span></div>`
-        : nothing}
+        : s.notice
+          ? html`<div class="toast notice" role="status" @click=${() => s.dismissNotice()}>${icon(I.check, 18)}<span class="ellipsis">${s.notice}</span></div>`
+          : nothing}
     `;
   }
 }

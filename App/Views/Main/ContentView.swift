@@ -15,11 +15,43 @@ struct ContentView: View {
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
 
+    @AppStorage("libraryPage") private var page: LibraryPage = .home
+    @State private var searchFocused = false
+    @State private var recentHighlight: Int?
+    @State private var hoveringRecents = false
+    @State private var searchFrame: CGRect = .zero
+    @State private var detailFrame: CGRect = .zero
+
+    private var showsRecents: Bool {
+        (searchFocused || hoveringRecents) && query.isEmpty && !store.recentSearches.isEmpty && store.isConnected
+    }
+    @State private var columns: NavigationSplitViewVisibility = .all
+
     var body: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            LibrarySidebar(page: Binding(get: { page }, set: { new in
+                page = new
+                query = ""
+                withAnimation(.spring(duration: 0.4)) { expanded = false }
+            }))
+            .navigationSplitViewColumnWidth(min: 170, ideal: 200, max: 260)
+        } detail: {
+            detail
+        }
+        .onAppear {
+            if let p = Debug.value("SONORA_DEBUG_PAGE").flatMap(LibraryPage.init) { page = p }
+            if Debug.flag("SONORA_DEBUG_FOCUS_SEARCH") {
+                Task { try? await Task.sleep(for: .seconds(2)); focusSearch += 1 }
+            }
+        }
+    }
+
+    private var detail: some View {
         ZStack {
             NowPlayingBackdrop(group: store.selectedGroup, allowAnimation: animatedBackdrop && expanded && !searching)
                 .overlay(Color.black.opacity(expanded && !searching ? Theme.dim * 0.3 : Theme.dim))
                 .animation(.easeInOut(duration: 0.4), value: expanded)
+                .backgroundExtensionEffect()
                 .ignoresSafeArea()
 
             VStack(spacing: 10) {
@@ -61,6 +93,21 @@ struct ContentView: View {
             Button("Up Next") { showQueue.toggle() }.keyboardShortcut("u", modifiers: [.command, .option]).hidden()
         }
         .overlay(alignment: .bottom) { StatusToast().padding(.bottom, 134) }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { detailFrame = $0 }
+        .overlay(alignment: .topLeading) {
+            if showsRecents {
+                RecentSearchesDropdown(highlight: $recentHighlight) { term in
+                    query = term
+                    store.addRecentSearch(term)
+                    hoveringRecents = false
+                }
+                .frame(width: max(240, searchFrame.width))
+                .onHover { hoveringRecents = $0 }
+                .offset(x: searchFrame.minX - detailFrame.minX, y: max(4, searchFrame.maxY - detailFrame.minY + 6))
+                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: showsRecents)
         .libraryPresenter()
         .onChange(of: store.focusSearchToken) { focusSearch += 1 }
         .navigationTitle(store.selectedGroup?.name ?? "Sonora")
@@ -69,10 +116,11 @@ struct ContentView: View {
     /// Search field + Up Next, hosted in the native toolbar (see WindowSearchToolbar).
     private var searchRow: some View {
         HStack(spacing: 10) {
-            SourceSearchField(query: $query, focusTrigger: focusSearch)
+            SourceSearchField(query: $query, focusTrigger: focusSearch, isFocused: $searchFocused, highlight: $recentHighlight)
                 .padding(.horizontal, 8)
                 .frame(height: 34)
                 .glassEffect(Theme.glass.interactive(), in: .capsule)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { searchFrame = $0 }
             Button { showQueue.toggle() } label: {
                 Image(systemName: "list.bullet").frame(width: 34, height: 34)
             }
@@ -95,8 +143,14 @@ struct ContentView: View {
                     NowPlayingView(group: store.selectedGroup!, showControls: false)
                         .transition(.opacity.combined(with: .scale(scale: 0.97)))
                 } else {
-                    HomeView()
-                        .transition(.opacity)
+                    Group {
+                        switch page {
+                        case .home: HomeView()
+                        case .playlists: PlaylistsView()
+                        default: CollectionView(page: page)
+                        }
+                    }
+                    .transition(.opacity)
                 }
             case .unreachable:
                 ContentUnavailableView {
@@ -116,4 +170,22 @@ struct ContentView: View {
         }
     }
 
+}
+
+/// Home and the user's library, like Music's sidebar.
+struct LibrarySidebar: View {
+    @Environment(SonosStore.self) private var store
+    @Binding var page: LibraryPage
+
+    var body: some View {
+        List(selection: Binding<LibraryPage?>(get: { page }, set: { if let p = $0 { page = p } })) {
+            Label(LibraryPage.home.title, systemImage: LibraryPage.home.symbol).tag(LibraryPage.home)
+            Section("Library") {
+                ForEach(LibraryPage.library) { p in
+                    Label(p.title, systemImage: p.symbol).tag(p)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
 }

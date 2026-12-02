@@ -64,6 +64,10 @@ struct NowPlayingView: View {
                    album != group.track?.title, album != group.track?.artist {
                     Text(album).font(.callout).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 }
+                if let from = group.playingFrom {
+                    PlayingFromLabel(from: from).font(.callout.weight(.medium)).foregroundStyle(.white.opacity(0.7))
+                        .padding(.top, 4)
+                }
             }
             .animation(.smooth, value: group.track?.title)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -158,5 +162,29 @@ struct NowPlayingBackdrop: View {
             if let p = await ArtworkLoader.shared.palette(for: url) { palette = p }
             if style == .blurredArtwork { image = await ArtworkLoader.shared.image(for: url)?.image }
         }
+    }
+}
+
+/// "Playing from Playlist · Friday Night Mix".
+struct PlayingFromLabel: View {
+    let from: PlayingFrom
+
+    private var symbol: String {
+        switch from.kind {
+        case "Album": "square.stack"
+        case "Artist": "music.mic"
+        default: "music.note.list"
+        }
+    }
+
+    var body: some View {
+        Label {
+            Text("\(from.kind) · \(from.title)")
+        } icon: {
+            Image(systemName: symbol)
+        }
+        .labelStyle(.titleAndIcon)
+        .lineLimit(1)
+        .help("Playing from the \(from.kind.lowercased()) “\(from.title)”")
     }
 }

@@ -92,6 +92,10 @@ shown disabled.
 | Sleep timer | ✓ set / turn off with `sonos.set_sleep_timer` / `sonos.clear_sleep_timer`; the remaining time isn't reported by HA | ✓ with countdown |
 | Alarms | ✓ list, switch on/off, edit time, volume and *include grouped rooms* (`sonos.update_alarm`); days, room, sound and duration are read-only; creating and deleting alarms isn't possible | ✓ full editor |
 | Music-service search | ✗ | ✓ |
+| Edit Home: press and hold a tile, then reorder (drag) and hide sections, reorder tiles | ✓ stored in the browser, per card | ✓ stored in the browser |
+| Add / remove Sonos Favorites | ✗ the integration has no service for it | ✓ add from search results, remove from the tile menu or in edit mode |
+| Create, rename and delete Sonos playlists; add, remove and reorder their songs; save the queue as a playlist | ✗ | ✓ |
+| Your own playlists on music services (e.g. TIDAL): add songs, create, rename, delete | ✗ | ✓ where the service allows it |
 
 Other notes:
 

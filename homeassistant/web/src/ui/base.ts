@@ -11,7 +11,13 @@ export type PopoverRequest =
   | { kind: 'queue' }
   | { kind: 'appearance' }
   | { kind: 'item'; item: LibraryItem }
-  | { kind: 'media'; item: MediaItem };
+  | { kind: 'media'; item: MediaItem }
+  /** A Sonos playlist's tracks. */
+  | { kind: 'playlist'; item: LibraryItem }
+  /** A name field; `run` gets the trimmed name. */
+  | { kind: 'prompt'; heading: string; placeholder?: string; value?: string; confirmLabel: string; run: (name: string) => void }
+  /** A destructive confirmation. */
+  | { kind: 'confirm'; heading: string; message?: string; confirmLabel: string; run: () => void };
 
 export interface PopoverEventDetail {
   request: PopoverRequest;

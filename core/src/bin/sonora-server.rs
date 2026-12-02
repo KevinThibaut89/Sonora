@@ -99,6 +99,12 @@ impl App {
     fn emit(&self, event: &str, data: &Value) {
         let _ = self.events.send(sse_frame(event, &data.to_string()));
     }
+
+    /// Tells every client to reload favorites and playlists. The engine also reports library
+    /// changes from ContentDirectory events, but not when it has fallen back to polling.
+    fn library_changed(&self) {
+        self.emit("library", &json!({}));
+    }
 }
 
 fn sse_frame(event: &str, data: &str) -> Arc<str> {
@@ -324,6 +330,44 @@ struct SaveAlarm {
 struct PollLink {
     request: LinkRequest,
 }
+#[derive(Deserialize)]
+struct AddFavorite {
+    item: MediaItem,
+}
+#[derive(Deserialize)]
+struct Title {
+    title: String,
+}
+/// What to append to a Sonos playlist: a service item, or a favorite / Sonos playlist by id.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AddToPlaylist {
+    item: Option<MediaItem>,
+    item_id: Option<String>,
+}
+#[derive(Deserialize)]
+struct Positions {
+    positions: Vec<u32>,
+}
+#[derive(Deserialize)]
+struct ServicePlaylist {
+    playlist: MediaItem,
+}
+#[derive(Deserialize)]
+struct AddToServicePlaylist {
+    playlist: MediaItem,
+    item: MediaItem,
+}
+#[derive(Deserialize)]
+struct RenameServicePlaylist {
+    playlist: MediaItem,
+    title: String,
+}
+
+fn title_of(t: Title) -> Result<String, ApiError> {
+    let t = t.title.trim().to_string();
+    if t.is_empty() { Err(bad_request("missing title")) } else { Ok(t) }
+}
 
 // ---------------------------------------------------------------------------- routing
 
@@ -425,6 +469,12 @@ async fn route(app: &Arc<App>, method: Method, segs: Vec<String>, req: Request<I
             Ok(ok_empty())
         }
         (&M::GET, ["groups", g, "queue"]) => Ok(ok_json(&ctl.queue(g.to_string()).await?)),
+        (&M::POST, ["groups", g, "queue", "save"]) => {
+            let title = title_of(body_json(req).await?)?;
+            let playlist = ctl.save_queue(g.to_string(), title).await?;
+            app.library_changed();
+            Ok(ok_json(&playlist))
+        }
         (&M::POST, ["groups", g, "queue", action]) => {
             let g = g.to_string();
             match *action {
@@ -477,6 +527,56 @@ async fn route(app: &Arc<App>, method: Method, segs: Vec<String>, req: Request<I
         (&M::GET, ["favorites"]) => Ok(ok_json(&ctl.favorites().await?)),
         (&M::GET, ["playlists"]) => Ok(ok_json(&ctl.playlists().await?)),
 
+        // ---- editing the library (every edit pushes `library` so all clients reload)
+        (&M::POST, ["favorites"]) => {
+            let b: AddFavorite = body_json(req).await?;
+            ctl.add_favorite(b.item).await?;
+            app.library_changed();
+            Ok(ok_empty())
+        }
+        (&M::DELETE, ["favorites", id]) => {
+            ctl.remove_favorite(id.to_string()).await?;
+            app.library_changed();
+            Ok(ok_empty())
+        }
+        (&M::POST, ["playlists"]) => {
+            let title = title_of(body_json(req).await?)?;
+            let playlist = ctl.create_playlist(title).await?;
+            app.library_changed();
+            Ok(ok_json(&playlist))
+        }
+        (&M::DELETE, ["playlists", id]) => {
+            ctl.delete_playlist(id.to_string()).await?;
+            app.library_changed();
+            Ok(ok_empty())
+        }
+        (&M::GET, ["playlists", id, "tracks"]) => Ok(ok_json(&ctl.playlist_tracks(id.to_string()).await?)),
+        (&M::POST, ["playlists", id, action]) => {
+            let id = id.to_string();
+            match *action {
+                "add" => match body_json::<AddToPlaylist>(req).await? {
+                    AddToPlaylist { item: Some(item), .. } => ctl.add_media_to_playlist(id.clone(), item).await?,
+                    AddToPlaylist { item_id: Some(item_id), .. } => ctl.add_library_item_to_playlist(id.clone(), item_id).await?,
+                    _ => return Err(bad_request("missing item or itemId")),
+                },
+                "remove" => {
+                    let b: Positions = body_json(req).await?;
+                    ctl.remove_from_playlist(id.clone(), b.positions).await?
+                }
+                "move" => {
+                    let b: Move = body_json(req).await?;
+                    ctl.move_in_playlist(id.clone(), b.from, b.to).await?
+                }
+                "rename" => {
+                    let title = title_of(body_json(req).await?)?;
+                    ctl.rename_playlist(id.clone(), title).await?
+                }
+                _ => return Err(ApiError(StatusCode::NOT_FOUND, format!("unknown playlist action '{action}'"))),
+            }
+            app.emit("library", &json!({ "playlistId": id }));
+            Ok(ok_empty())
+        }
+
         // ---- alarms
         (&M::GET, ["alarms"]) => Ok(ok_json(&ctl.alarms().await?)),
         (&M::POST, ["alarms"]) => {
@@ -519,6 +619,37 @@ async fn route(app: &Arc<App>, method: Method, segs: Vec<String>, req: Request<I
             let q = query_map(&req);
             let id = q.get("id").cloned().ok_or_else(|| bad_request("missing id"))?;
             Ok(ok_json(&ctl.browse_media(parse_sid(sid)?, id).await?))
+        }
+        // The user's own playlists on a service (TIDAL, …). Edits name the playlist in the body
+        // because SMAPI needs the whole item, not just its id.
+        (&M::GET, ["services", sid, "playlists"]) => Ok(ok_json(&ctl.service_playlists(parse_sid(sid)?).await?)),
+        (&M::POST, ["services", sid, "playlists"]) => {
+            let title = title_of(body_json(req).await?)?;
+            Ok(ok_json(&ctl.create_service_playlist(parse_sid(sid)?, title).await?))
+        }
+        (&M::POST, ["services", sid, "playlists", action]) => {
+            let sid = parse_sid(sid)?;
+            let check = |p: &MediaItem| if p.service_id == sid { Ok(()) } else { Err(bad_request("playlist belongs to another service")) };
+            match *action {
+                "add" => {
+                    let b: AddToServicePlaylist = body_json(req).await?;
+                    check(&b.playlist)?;
+                    ctl.add_to_service_playlist(b.playlist, b.item).await?
+                }
+                "rename" => {
+                    let b: RenameServicePlaylist = body_json(req).await?;
+                    check(&b.playlist)?;
+                    let title = title_of(Title { title: b.title })?;
+                    ctl.rename_service_playlist(b.playlist, title).await?
+                }
+                "delete" => {
+                    let b: ServicePlaylist = body_json(req).await?;
+                    check(&b.playlist)?;
+                    ctl.delete_service_playlist(b.playlist).await?
+                }
+                _ => return Err(ApiError(StatusCode::NOT_FOUND, format!("unknown playlist action '{action}'"))),
+            }
+            Ok(ok_empty())
         }
 
         _ => Err(ApiError(StatusCode::NOT_FOUND, "not found".into())),

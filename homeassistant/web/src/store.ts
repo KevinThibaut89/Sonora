@@ -12,7 +12,43 @@ import type {
   RoomGroup,
 } from './model';
 import { elapsed, emptyHousehold, isPlaying } from './model';
-import type { SonosSource } from './source';
+import { UnsupportedError, type SonosSource } from './source';
+
+/** Home screen sections, in their default order. */
+export type SectionKey = 'music' | 'radio' | 'playlists' | 'inputs';
+export const SECTION_KEYS: SectionKey[] = ['music', 'radio', 'playlists', 'inputs'];
+export const SECTION_TITLES: Record<SectionKey, string> = {
+  music: 'Playlists & Albums',
+  radio: 'Radio',
+  playlists: 'Sonos Playlists',
+  inputs: 'Inputs',
+};
+
+/** The user's arrangement of the Home screen (stored per card / panel, on this device). */
+export interface HomeLayout {
+  order: SectionKey[];
+  hidden: SectionKey[];
+  /** Tile ids per section; tiles not listed follow in Sonos order. */
+  tiles: Record<SectionKey, string[]>;
+}
+
+const isSection = (k: unknown): k is SectionKey => SECTION_KEYS.includes(k as SectionKey);
+
+export function normalizeLayout(raw: unknown): HomeLayout {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof HomeLayout, unknown>>;
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  const order = [...new Set(list(r.order).filter(isSection))];
+  for (const k of SECTION_KEYS) if (!order.includes(k)) order.push(k);
+  const hidden = [...new Set(list(r.hidden).filter(isSection))];
+  const t = (r.tiles && typeof r.tiles === 'object' ? r.tiles : {}) as Record<string, unknown>;
+  const tiles = Object.fromEntries(
+    SECTION_KEYS.map((k) => [k, [...new Set(list(t[k]).filter((x): x is string => typeof x === 'string'))]]),
+  ) as Record<SectionKey, string[]>;
+  return { order, hidden, tiles };
+}
+
+/** A search result (vs. a favorite or Sonos playlist). */
+export const isMedia = (x: MediaItem | LibraryItem): x is MediaItem => 'itemType' in x;
 
 /**
  * UI state over a SonosSource: the selected room, the library, the queue, alarms and errors.
@@ -28,12 +64,21 @@ export class SonoraStore extends EventTarget {
   libraryLoaded = false;
   online = true;
   errorMessage: string | null = null;
+  /** A short confirmation ("Added to Friday Night Mix"), shown like an error but calmer. */
+  notice: string | null = null;
+  /** Bumped when a service playlist is renamed or deleted, so search results refresh. */
+  mediaRevision = 0;
   /** Any member of the selected group; follows the room through regrouping. */
   selectedPlayerId: string | null;
 
   private off?: () => void;
   private lastTrackKey: string | null = null;
   private errorTimer?: number;
+  private noticeTimer?: number;
+  private libraryLoading: Promise<void> | null = null;
+  private libraryAgain = false;
+  private servicePlaylistCache = new Map<number, Promise<MediaItem[]>>();
+  private layout?: HomeLayout;
   private queueGroup: string | null = null;
   private storageKey: string;
 
@@ -199,7 +244,23 @@ export class SonoraStore extends EventTarget {
     }
   }
 
-  async loadLibrary() {
+  /** Reloads favorites and playlists; calls made while a load runs coalesce into one more. */
+  loadLibrary(): Promise<void> {
+    if (this.libraryLoading) {
+      this.libraryAgain = true;
+      return this.libraryLoading;
+    }
+    this.libraryLoading = (async () => {
+      do {
+        this.libraryAgain = false;
+        await this.fetchLibrary();
+      } while (this.libraryAgain);
+      this.libraryLoading = null;
+    })();
+    return this.libraryLoading;
+  }
+
+  private async fetchLibrary() {
     const [f, p] = await Promise.allSettled([this.source.favorites(), this.source.caps.playlists ? this.source.playlists() : Promise.resolve([])]);
     if (f.status === 'fulfilled') this.favorites = f.value;
     if (p.status === 'fulfilled') this.playlists = p.value;
@@ -263,6 +324,22 @@ export class SonoraStore extends EventTarget {
 
   dismissError() {
     this.errorMessage = null;
+    this.changed();
+  }
+
+  /** Shows a short confirmation. */
+  notify(message: string) {
+    this.notice = message;
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = window.setTimeout(() => {
+      this.notice = null;
+      this.changed();
+    }, 2600);
+    this.changed();
+  }
+
+  dismissNotice() {
+    this.notice = null;
     this.changed();
   }
 
@@ -398,6 +475,222 @@ export class SonoraStore extends EventTarget {
       this.alarms = await this.source.deleteAlarm(a.id);
       this.changed();
     });
+  }
+
+  // ------------------------------------------------------------ home layout
+
+  get homeLayout(): HomeLayout {
+    if (!this.layout) {
+      let raw: unknown = null;
+      try {
+        raw = JSON.parse(this.pref('homeLayout') ?? 'null');
+      } catch {
+        raw = null;
+      }
+      this.layout = normalizeLayout(raw);
+    }
+    return this.layout;
+  }
+
+  setHomeLayout(l: HomeLayout) {
+    this.layout = normalizeLayout(l);
+    this.save('homeLayout', JSON.stringify(this.layout));
+    this.changed();
+  }
+
+  /** Moves a section up (-1) or down (+1). */
+  moveSection(key: SectionKey, delta: number) {
+    const order = [...this.homeLayout.order];
+    const i = order.indexOf(key);
+    const j = Math.max(0, Math.min(order.length - 1, i + delta));
+    if (i < 0 || i === j) return;
+    order.splice(i, 1);
+    order.splice(j, 0, key);
+    this.setHomeLayout({ ...this.homeLayout, order });
+  }
+
+  toggleSectionHidden(key: SectionKey) {
+    const l = this.homeLayout;
+    const hidden = l.hidden.includes(key) ? l.hidden.filter((k) => k !== key) : [...l.hidden, key];
+    this.setHomeLayout({ ...l, hidden });
+  }
+
+  setTileOrder(key: SectionKey, ids: string[]) {
+    const l = this.homeLayout;
+    this.setHomeLayout({ ...l, tiles: { ...l.tiles, [key]: ids } });
+  }
+
+  /** Items in the user's order: saved ones first (stale ids ignored), then the rest in Sonos order. */
+  arrange<T>(key: SectionKey, items: T[], id: (t: T) => string): T[] {
+    const saved = this.homeLayout.tiles[key];
+    if (!saved.length) return items;
+    const rank = new Map(saved.map((x, n) => [x, n]));
+    const known = items.filter((i) => rank.has(id(i))).sort((a, b) => rank.get(id(a))! - rank.get(id(b))!);
+    return [...known, ...items.filter((i) => !rank.has(id(i)))];
+  }
+  // ------------------------------------------------------------ library editing
+
+  serviceName(serviceId: number): string {
+    return this.services.find((s) => s.id === serviceId)?.name ?? 'Service';
+  }
+
+  private need<F>(fn: F | undefined, what: string): F {
+    if (!fn) throw new UnsupportedError(what);
+    return fn;
+  }
+
+  /**
+   * Runs a library edit: reports failures the usual way, shows `notice` on success and reloads
+   * favorites and playlists either way (also undoing optimistic changes that failed).
+   */
+  private async edit<T>(op: () => Promise<T>, notice?: string | ((r: T) => string), reload = true): Promise<T | undefined> {
+    try {
+      const r = await op();
+      if (notice) this.notify(typeof notice === 'function' ? notice(r) : notice);
+      return r;
+    } catch (e) {
+      this.report(e);
+      return undefined;
+    } finally {
+      if (reload) this.loadLibrary();
+    }
+  }
+
+  addFavorite(item: MediaItem) {
+    const src = this.source;
+    return this.edit(() => this.need(src.addFavorite, 'Adding favorites').call(src, item), `Added “${item.title}” to Favorites`);
+  }
+
+  /** Removes favorites (several when the same input was saved more than once). */
+  removeFavorites(items: LibraryItem[]) {
+    const src = this.source;
+    const ids = new Set(items.map((i) => i.id));
+    this.favorites = this.favorites.filter((f) => !ids.has(f.id));
+    this.changed();
+    return this.edit(async () => {
+      const remove = this.need(src.removeFavorite, 'Removing favorites');
+      for (const id of ids) await remove.call(src, id);
+    }, items.length ? `Removed “${items[0].title}” from Favorites` : undefined);
+  }
+
+  createPlaylist(title: string) {
+    const src = this.source;
+    return this.edit(() => this.need(src.createPlaylist, 'Creating playlists').call(src, title), `Created “${title}”`);
+  }
+
+  saveQueueAsPlaylist(title: string, g = this.selectedGroup) {
+    const id = this.gid(g);
+    const src = this.source;
+    if (!id) return Promise.resolve(undefined);
+    return this.edit(() => this.need(src.saveQueue, 'Saving the queue').call(src, id, title), `Saved Queue as “${title}”`);
+  }
+
+  /** Appends a search result, favorite or Sonos playlist to a Sonos playlist. */
+  addToPlaylist(playlist: LibraryItem, what: MediaItem | LibraryItem) {
+    const src = this.source;
+    const add = isMedia(what) ? { item: what } : { itemId: what.id };
+    return this.edit(() => this.need(src.addToPlaylist, 'Adding to playlists').call(src, playlist.id, add), `Added to ${playlist.title}`);
+  }
+
+  async addToNewPlaylist(title: string, what: MediaItem | LibraryItem) {
+    const src = this.source;
+    return this.edit(async () => {
+      const pl = await this.need(src.createPlaylist, 'Creating playlists').call(src, title);
+      await this.need(src.addToPlaylist, 'Adding to playlists').call(src, pl.id, isMedia(what) ? { item: what } : { itemId: what.id });
+      return pl;
+    }, `Added to ${title}`);
+  }
+
+  renamePlaylist(playlist: LibraryItem, title: string) {
+    const src = this.source;
+    this.playlists = this.playlists.map((p) => (p.id === playlist.id ? { ...p, title } : p));
+    this.changed();
+    return this.edit(() => this.need(src.renamePlaylist, 'Renaming playlists').call(src, playlist.id, title));
+  }
+
+  deletePlaylist(playlist: LibraryItem) {
+    const src = this.source;
+    this.playlists = this.playlists.filter((p) => p.id !== playlist.id);
+    this.changed();
+    return this.edit(() => this.need(src.deletePlaylist, 'Deleting playlists').call(src, playlist.id), `Deleted “${playlist.title}”`);
+  }
+
+  /** Tracks of a Sonos playlist (throws on failure; the caller shows it). */
+  playlistTracks(playlistId: string): Promise<QueueItem[]> {
+    const src = this.source;
+    return this.need(src.playlistTracks, 'Playlist tracks').call(src, playlistId);
+  }
+
+  /** True when the edit went through. */
+  async removeFromPlaylist(playlist: LibraryItem, positions: number[]) {
+    const src = this.source;
+    const ok = await this.edit(async () => {
+      await this.need(src.removeFromPlaylist, 'Editing playlists').call(src, playlist.id, positions);
+      return true;
+    }, undefined, false);
+    return !!ok;
+  }
+
+  async moveInPlaylist(playlist: LibraryItem, from: number, to: number) {
+    const src = this.source;
+    const ok = await this.edit(async () => {
+      await this.need(src.moveInPlaylist, 'Editing playlists').call(src, playlist.id, from, to);
+      return true;
+    }, undefined, false);
+    return !!ok;
+  }
+
+  /** The user's own playlists on a service, loaded once (pass `force` to refresh). */
+  servicePlaylists(serviceId: number, force = false): Promise<MediaItem[]> {
+    const src = this.source;
+    let p = force ? undefined : this.servicePlaylistCache.get(serviceId);
+    if (!p) {
+      p = src.caps.servicePlaylists && src.servicePlaylists ? src.servicePlaylists(serviceId) : Promise.resolve([]);
+      p.catch(() => this.servicePlaylistCache.delete(serviceId));
+      this.servicePlaylistCache.set(serviceId, p);
+    }
+    return p;
+  }
+
+  private servicePlaylistsChanged(serviceId: number) {
+    this.servicePlaylistCache.delete(serviceId);
+    this.mediaRevision++;
+    this.changed();
+  }
+
+  /** Creates a playlist on the item's service, then adds the item to it. */
+  async createServicePlaylist(serviceId: number, title: string, item?: MediaItem) {
+    const src = this.source;
+    const r = await this.edit(
+      async () => {
+        const pl = await this.need(src.createServicePlaylist, 'Creating playlists').call(src, serviceId, title);
+        if (item) await this.need(src.addToServicePlaylist, 'Adding to playlists').call(src, pl, item);
+        return pl;
+      },
+      item ? `Added to ${title}` : `Created “${title}”`,
+      false,
+    );
+    this.servicePlaylistsChanged(serviceId);
+    return r;
+  }
+
+  addToServicePlaylist(playlist: MediaItem, item: MediaItem) {
+    const src = this.source;
+    return this.edit(() => this.need(src.addToServicePlaylist, 'Adding to playlists').call(src, playlist, item), `Added to ${playlist.title}`, false);
+  }
+
+  async renameServicePlaylist(playlist: MediaItem, title: string) {
+    const src = this.source;
+    const r = await this.edit(() => this.need(src.renameServicePlaylist, 'Renaming playlists').call(src, playlist, title), `Renamed to “${title}”`, false);
+    this.servicePlaylistsChanged(playlist.serviceId);
+    return r;
+  }
+
+  async deleteServicePlaylist(playlist: MediaItem) {
+    const src = this.source;
+    const r = await this.edit(() => this.need(src.deleteServicePlaylist, 'Deleting playlists').call(src, playlist), `Deleted “${playlist.title}”`, false);
+    this.servicePlaylistsChanged(playlist.serviceId);
+    return r;
   }
 }
 

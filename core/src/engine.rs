@@ -74,6 +74,78 @@ struct TransportState {
     position_at_ms: i64,
     actions: String,
     sleep_remaining: Option<u32>,
+    /// Queue ranges Sonora filled from a playlist / album, to show "Playing from".
+    origins: Vec<QueueOrigin>,
+    /// Queue length the ranges are valid for, and when they were last changed.
+    origin_queue_len: u32,
+    origins_at: Option<Instant>,
+    /// What another controller enqueued, from AVTransport events (whole queue).
+    event_origin: Option<PlayingFrom>,
+    /// A track Sonora just started, shown until the speaker reports it (or moves on):
+    /// (track, URI the speaker reported before, when).
+    optimistic: Option<(Track, String, Instant)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct QueueOrigin {
+    info: PlayingFrom,
+    first: u32,
+    count: u32,
+}
+
+impl TransportState {
+    fn playing_from(&self) -> Option<PlayingFrom> {
+        if self.nr_tracks == self.origin_queue_len {
+            let n = self.track_number;
+            if let Some(o) = self.origins.iter().find(|o| n >= o.first && n < o.first + o.count) {
+                return Some(o.info.clone());
+            }
+        }
+        self.event_origin.clone()
+    }
+
+    /// `n` tracks were inserted at 1-based `pos`: later ranges move down, split ones are dropped.
+    fn shift_origins(&mut self, pos: u32, n: u32) {
+        self.origins.retain_mut(|o| {
+            if pos <= o.first {
+                o.first += n;
+                true
+            } else {
+                pos >= o.first + o.count
+            }
+        });
+    }
+
+    /// The track at 1-based `pos` was removed.
+    fn remove_origin_track(&mut self, pos: u32) {
+        self.origins.retain_mut(|o| {
+            if pos < o.first {
+                o.first -= 1;
+            } else if pos < o.first + o.count {
+                o.count -= 1;
+            }
+            o.count > 1
+        });
+        self.origin_queue_len = self.origin_queue_len.saturating_sub(1);
+        self.origins_at = Some(Instant::now());
+    }
+}
+
+/// "Playlist", "Album"… for an enqueued container (`None` for single tracks).
+fn origin_kind(class: &str, id: &str) -> Option<&'static str> {
+    if id.starts_with("SQ:") {
+        Some("Sonos Playlist")
+    } else if class.contains("playlistContainer") {
+        Some("Playlist")
+    } else if class.contains("album") {
+        Some("Album")
+    } else if class.contains("person") || class.contains("Artist") {
+        Some("Artist")
+    } else if class.contains("container") {
+        Some("Playlist")
+    } else {
+        None
+    }
 }
 
 impl Default for TransportState {
@@ -91,6 +163,11 @@ impl Default for TransportState {
             position_at_ms: now_ms(),
             actions: String::new(),
             sleep_remaining: None,
+            origins: Vec::new(),
+            origin_queue_len: 0,
+            origins_at: None,
+            event_origin: None,
+            optimistic: None,
         }
     }
 }
@@ -346,6 +423,7 @@ impl Engine {
                 can_seek: t.actions.contains("Seek") && matches!(source, SourceKind::Queue | SourceKind::Stream),
                 can_skip: t.actions.contains("Next") || source == SourceKind::Queue,
                 sleep_timer_remaining_secs: t.sleep_remaining,
+                playing_from: if source == SourceKind::Queue { t.playing_from() } else { None },
             });
             for m in &g.members {
                 let p = s.players.get(&m.uuid).cloned().unwrap_or_default();
@@ -581,12 +659,26 @@ impl Engine {
             if let Ok(a) = &mi {
                 t.av_uri = a.get("CurrentURI").to_string();
                 t.nr_tracks = a.get("NrTracks").parse().unwrap_or(0);
+                // Someone else changed the queue: the ranges no longer mean anything.
+                let settled = t.origins_at.is_none_or(|at| at.elapsed() > Duration::from_secs(3));
+                if settled && !t.origins.is_empty() && t.nr_tracks != t.origin_queue_len {
+                    t.origins.clear();
+                }
             }
             if let (Ok(p), Ok(m)) = (&pi, &mi) {
-                t.track = build_track(&ip, p, m);
-                t.track_number = p.get("Track").parse().unwrap_or(0);
-                t.position_secs = parse_hms(p.get("RelTime")).unwrap_or(0);
-                t.position_at_ms = stamp;
+                let track = build_track(&ip, p, m);
+                let reported = track.as_ref().map(|t| t.uri.clone()).unwrap_or_default();
+                match &t.optimistic {
+                    // The speaker still reports the previous song: keep showing the new one.
+                    Some((_, before, at)) if *before == reported && at.elapsed() < Duration::from_secs(6) => {}
+                    _ => {
+                        t.optimistic = None;
+                        t.track = track;
+                        t.track_number = p.get("Track").parse().unwrap_or(0);
+                        t.position_secs = parse_hms(p.get("RelTime")).unwrap_or(0);
+                        t.position_at_ms = stamp;
+                    }
+                }
             }
             if let Ok(a) = &ts { t.play_mode = a.get("PlayMode").to_string() }
             if let Ok(a) = &cf { t.crossfade = a.get("CrossfadeMode") == "1" }
@@ -601,6 +693,11 @@ impl Engine {
             let stamp = now_ms();
             let mut track_changed = false;
             self.update_transport(coord, |t| {
+                if let Some((_, before, at)) = &t.optimistic {
+                    if before == p.get("TrackURI") && at.elapsed() < Duration::from_secs(6) {
+                        return; // still the previous song: keep the optimistic one at 0:00
+                    }
+                }
                 let n = p.get("Track").parse().unwrap_or(0);
                 track_changed = n != t.track_number
                     || t.track.as_ref().map(|tr| tr.uri.as_str()) != Some(p.get("TrackURI"));
@@ -634,10 +731,14 @@ impl Engine {
             };
             if live {
                 // Events carry no position; correct drift for playing groups.
-                if tick % 6 == 0 {
+                if tick % 3 == 0 {
                     futures::future::join_all(playing.iter().map(|c| self.refresh_position(c))).await;
                 }
             } else {
+                // Song changes show within a second: a cheap position check on the odd ticks.
+                if tick % 2 == 1 {
+                    futures::future::join_all(playing.iter().map(|c| self.refresh_position(c))).await;
+                }
                 if tick % 2 == 0 {
                     let a = futures::future::join_all(coords.iter().map(|c| self.refresh_transport(c)));
                     let b = futures::future::join_all(players.iter().map(|p| self.refresh_player_volume(p)));
@@ -740,6 +841,12 @@ impl Engine {
                         if let Some(x) = v.get("TransportState") { t.playback = PlaybackState::from_upnp(x) }
                         if let Some(x) = v.get("CurrentPlayMode") { t.play_mode = x.clone() }
                         if let Some(x) = v.get("CurrentCrossfadeMode") { t.crossfade = x == "1" }
+                        if let Some(x) = v.get("EnqueuedTransportURIMetaData") {
+                            t.event_origin = parse_first(x).and_then(|d| {
+                                let kind = origin_kind(&d.class, &d.id)?;
+                                (!d.title.is_empty()).then(|| PlayingFrom { title: d.title, kind: kind.into() })
+                            });
+                        }
                     });
                 }
                 self.refresh_transport(uuid).await;
@@ -910,7 +1017,8 @@ impl Engine {
         let me = self.clone();
         let c = coord.to_string();
         RT.spawn(async move {
-            for delay in [250u64, 900] {
+            // Services can take a couple of seconds to start a new song; keep looking until then.
+            for delay in [150u64, 350, 500, 700, 900] {
                 tokio::time::sleep(Duration::from_millis(delay)).await;
                 me.refresh_transport(&c).await;
             }
@@ -1280,11 +1388,19 @@ impl Engine {
             self.kick(&c);
             return Ok(());
         }
-        self.enqueue(&c, &ip, &uri, &meta, action).await
+        let origin = if item.id.starts_with("SQ:") {
+            Some(PlayingFrom { title: item.title.clone(), kind: "Sonos Playlist".into() })
+        } else {
+            let d = didl::parse_first(&meta);
+            d.as_ref()
+                .and_then(|d| origin_kind(&d.class, &d.id))
+                .map(|kind| PlayingFrom { title: item.title.clone(), kind: kind.into() })
+        };
+        self.enqueue(&c, &ip, &uri, &meta, action, origin).await
     }
 
     /// Adds a URI to the coordinator's queue according to `action`, starting playback when asked.
-    async fn enqueue(self: &Arc<Self>, c: &str, ip: &str, uri: &str, meta: &str, action: QueueAction) -> Result<()> {
+    async fn enqueue(self: &Arc<Self>, c: &str, ip: &str, uri: &str, meta: &str, action: QueueAction, origin: Option<PlayingFrom>) -> Result<()> {
         let (on_queue, current) = {
             let s = self.state.lock();
             let t = s.transports.get(c);
@@ -1302,6 +1418,24 @@ impl Engine {
                 &[("EnqueuedURI", uri), ("EnqueuedURIMetaData", meta), ("DesiredFirstTrackNumberEnqueued", &first), ("EnqueueAsNext", if insert_after_current { "1" } else { "0" })],
             )
             .await?;
+        let num = |k: &str| r.get(k).parse::<u32>().unwrap_or(0);
+        let (first_added, added, new_len) = (num("FirstTrackNumberEnqueued"), num("NumTracksAdded"), num("NewQueueLength"));
+        self.update_transport(c, |t| {
+            if action == QueueAction::ReplaceQueue {
+                t.origins.clear();
+                t.event_origin = None;
+            }
+            if first_added > 0 && added > 0 {
+                t.shift_origins(first_added, added);
+                if let Some(info) = origin {
+                    if added > 1 {
+                        t.origins.push(QueueOrigin { info, first: first_added, count: added });
+                    }
+                }
+                t.origin_queue_len = new_len;
+                t.origins_at = Some(Instant::now());
+            }
+        });
         if matches!(action, QueueAction::PlayNow | QueueAction::ReplaceQueue) {
             self.update_transport(c, |t| t.playback = PlaybackState::Transitioning);
             if !on_queue || action == QueueAction::ReplaceQueue {
@@ -1335,10 +1469,10 @@ impl Engine {
     }
 
     pub async fn remove_queue_position(self: &Arc<Self>, group: &str, position: u32) -> Result<()> {
-        let (_, ip) = self.coordinator(group)?;
-        self.avt(&ip, "RemoveTrackRangeFromQueue", &[("UpdateID", "0"), ("StartingIndex", &position.to_string()), ("NumberOfTracks", "1")])
-            .await
-            .map(|_| ())
+        let (c, ip) = self.coordinator(group)?;
+        self.avt(&ip, "RemoveTrackRangeFromQueue", &[("UpdateID", "0"), ("StartingIndex", &position.to_string()), ("NumberOfTracks", "1")]).await?;
+        self.update_transport(&c, |t| t.remove_origin_track(position));
+        Ok(())
     }
 
     /// Moves the track at `from` so that it ends up at position `to` (both 1-based).
@@ -1346,20 +1480,36 @@ impl Engine {
         if from == to {
             return Ok(());
         }
-        let (_, ip) = self.coordinator(group)?;
+        let (c, ip) = self.coordinator(group)?;
         let insert_before = if to > from { to + 1 } else { to };
         self.avt(
             &ip,
             "ReorderTracksInQueue",
             &[("StartingIndex", &from.to_string()), ("NumberOfTracks", "1"), ("InsertBefore", &insert_before.to_string()), ("UpdateID", "0")],
         )
-        .await
-        .map(|_| ())
+        .await?;
+        self.update_transport(&c, |t| {
+            let same = t.origins.iter().any(|o| (o.first..o.first + o.count).contains(&from) && (o.first..o.first + o.count).contains(&to));
+            if !same {
+                let len = t.origin_queue_len;
+                t.remove_origin_track(from);
+                t.shift_origins(to, 1);
+                t.origin_queue_len = len;
+            }
+        });
+        Ok(())
     }
 
     pub async fn clear_queue(self: &Arc<Self>, group: &str) -> Result<()> {
-        let (_, ip) = self.coordinator(group)?;
-        self.avt(&ip, "RemoveAllTracksFromQueue", &[]).await.map(|_| ())
+        let (c, ip) = self.coordinator(group)?;
+        self.avt(&ip, "RemoveAllTracksFromQueue", &[]).await?;
+        self.update_transport(&c, |t| {
+            t.origins.clear();
+            t.event_origin = None;
+            t.origin_queue_len = 0;
+            t.origins_at = Some(Instant::now());
+        });
+        Ok(())
     }
 
     pub async fn play_line_in(self: &Arc<Self>, group: &str, source_player: &str) -> Result<()> {
@@ -1828,11 +1978,21 @@ impl Engine {
         Ok(smapi::parse_media_list(sid, result).0)
     }
 
+    /// A service container's contents, paging through up to 1000 items (big libraries).
     pub async fn browse_media(&self, sid: u32, id: &str) -> Result<Vec<MediaItem>> {
         self.ensure_services().await?;
-        let r = self.smapi(sid, "getMetadata", &[("id", id), ("index", "0"), ("count", "100"), ("recursive", "false")]).await?;
-        let result = r.child("getMetadataResult").unwrap_or(&r);
-        Ok(smapi::parse_media_list(sid, result).0)
+        let mut out = Vec::new();
+        loop {
+            let index = out.len().to_string();
+            let r = self.smapi(sid, "getMetadata", &[("id", id), ("index", &index), ("count", "100"), ("recursive", "false")]).await?;
+            let result = r.child("getMetadataResult").unwrap_or(&r);
+            let (items, total) = smapi::parse_media_list(sid, result);
+            let got = items.len();
+            out.extend(items);
+            if got == 0 || out.len() >= total as usize || out.len() >= 1000 {
+                return Ok(out);
+            }
+        }
     }
 
     pub async fn play_media(self: &Arc<Self>, group: &str, item: MediaItem, action: QueueAction) -> Result<()> {
@@ -1847,7 +2007,33 @@ impl Engine {
             self.kick(&c);
             return Ok(());
         }
-        self.enqueue(&c, &ip, &uri, &meta, action).await
+        let origin = match item.kind {
+            smapi::MediaKind::Album => Some("Album"),
+            smapi::MediaKind::Playlist => Some("Playlist"),
+            smapi::MediaKind::Artist => Some("Artist"),
+            _ => None,
+        }
+        .map(|kind| PlayingFrom { title: item.title.clone(), kind: kind.into() });
+        if item.kind == smapi::MediaKind::Track && matches!(action, QueueAction::PlayNow | QueueAction::ReplaceQueue) {
+            // Show the new song right away; polling confirms it once the speaker has switched.
+            let track = Track {
+                title: item.title.clone(),
+                artist: item.subtitle.clone(),
+                album: item.album.clone(),
+                art_url: item.art_url.clone(),
+                duration_secs: item.duration_secs,
+                uri: uri.clone(),
+                station: None,
+            };
+            self.update_transport(&c, |t| {
+                let old = t.track.as_ref().map(|t| t.uri.clone()).unwrap_or_default();
+                t.optimistic = Some((track.clone(), old, Instant::now()));
+                t.track = Some(track);
+                t.position_secs = 0;
+                t.position_at_ms = now_ms();
+            });
+        }
+        self.enqueue(&c, &ip, &uri, &meta, action, origin).await
     }
 }
 

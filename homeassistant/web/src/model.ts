@@ -41,6 +41,14 @@ export interface RoomGroup {
   canSeek: boolean;
   canSkip: boolean;
   sleepTimerRemainingSecs?: number | null;
+  /** The playlist / album the current queue track was added from, when known. */
+  playingFrom?: PlayingFrom | null;
+}
+
+export interface PlayingFrom {
+  title: string;
+  /** "Playlist", "Sonos Playlist", "Album" or "Artist". */
+  kind: string;
 }
 
 export interface Player {
@@ -156,6 +164,8 @@ export interface MediaItem {
   canBrowse: boolean;
   mimeType?: string | null;
   itemType: string;
+  /** A playlist the user owns on the service: it accepts new tracks and can be renamed or deleted. */
+  editable?: boolean;
 }
 
 export interface LinkRequest {

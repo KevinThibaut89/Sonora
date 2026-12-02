@@ -92,6 +92,9 @@ struct PlayerBar: View {
                 if let sub = g.track?.artist ?? g.track?.station, sub != g.track?.title {
                     Text(sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
+                if let from = g.playingFrom {
+                    PlayingFromLabel(from: from).font(.caption).foregroundStyle(.tertiary)
+                }
             }
             .animation(.smooth, value: g.track?.title)
         }

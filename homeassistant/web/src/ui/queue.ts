@@ -5,11 +5,17 @@ import { StoreElement } from './base';
 import { I, icon } from './icons';
 import { shared } from './styles';
 import './artwork';
+import './editing';
 
 /** Up Next: the selected group's queue. Click plays; ✕ removes. */
 @customElement('so-queue')
 export class Queue extends StoreElement {
   @state() private menu = false;
+  /** Asking for the name to save the queue under. */
+  @state() private saving = false;
+  /** The row selected with a mouse (a double click plays it). */
+  @state() private selected: number | null = null;
+  private pointer = '';
 
   static styles = [
     shared,
@@ -59,6 +65,11 @@ export class Queue extends StoreElement {
         background: var(--so-accent);
         color: white;
       }
+      .save {
+        margin: 0 10px 8px;
+        border-radius: 14px;
+        background: var(--so-fill);
+      }
       .list {
         position: relative;
         flex: 1;
@@ -79,6 +90,34 @@ export class Queue extends StoreElement {
       }
       .row.current {
         background: rgba(255, 255, 255, 0.1);
+      }
+      .row {
+        cursor: default;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      .row.selected {
+        background: rgba(255, 255, 255, 0.16);
+      }
+      .thumb .hplay {
+        position: absolute;
+        inset: 0;
+        border-radius: 5px;
+        background: rgba(0, 0, 0, 0.45);
+        display: grid;
+        place-items: center;
+        color: white;
+        opacity: 0;
+        transition: opacity 0.15s;
+        cursor: pointer;
+      }
+      .row:hover .hplay {
+        opacity: 1;
+      }
+      @media (hover: none) {
+        .thumb .hplay {
+          display: none;
+        }
       }
       .thumb {
         position: relative;
@@ -157,12 +196,22 @@ export class Queue extends StoreElement {
     const isCur = item.position === current;
     const past = current != null && item.position < current;
     const details = this.src.caps.queueDetails;
-    return html`<div class="row ${isCur ? 'current' : ''} ${past ? 'past' : ''}" role="button" tabindex="0"
-      @click=${() => this.store.playQueue(item.position)}
-      @keydown=${(e: KeyboardEvent) => e.key === 'Enter' && this.store.playQueue(item.position)}>
+    // With a mouse a click selects and a double click plays; a tap or Enter plays right away.
+    const play = () => this.store.playQueue(item.position);
+    return html`<div class="row ${isCur ? 'current' : ''} ${past ? 'past' : ''} ${this.selected === item.position ? 'selected' : ''}" role="button" tabindex="0"
+      title=${item.title}
+      @pointerdown=${(e: PointerEvent) => (this.pointer = e.pointerType)}
+      @click=${() => (this.pointer === 'mouse' ? (this.selected = item.position) : play())}
+      @dblclick=${() => this.pointer === 'mouse' && play()}
+      @keydown=${(e: KeyboardEvent) => e.key === 'Enter' && play()}>
       <div class="thumb">
         <so-artwork .url=${this.src.artUrl(item.artUrl)} .seed=${details ? undefined : item.album ?? item.title} radius="5"></so-artwork>
-        ${isCur ? html`<div class="over"><span class="eq-bars ${playing ? 'on' : ''}"><i></i><i></i><i></i></span></div>` : nothing}
+        ${isCur
+          ? html`<div class="over"><span class="eq-bars ${playing ? 'on' : ''}"><i></i><i></i><i></i></span></div>`
+          : html`<span class="hplay" title="Play ${item.title}" @click=${(e: Event) => {
+              e.stopPropagation();
+              play();
+            }} @dblclick=${(e: Event) => e.stopPropagation()}>${icon(I.play, 16)}</span>`}
       </div>
       <div class="meta2">
         <span class="t ellipsis">${item.title}</span>
@@ -194,10 +243,26 @@ export class Queue extends StoreElement {
               ${this.src.caps.crossfade
                 ? html`<button ?disabled=${g.source !== 'queue'} @click=${() => s.setCrossfade(g, !g.crossfade)}>${g.crossfade ? '✓ ' : ''}Crossfade</button>`
                 : nothing}
+              ${this.src.caps.editPlaylists
+                ? html`<button ?disabled=${!q.length} @click=${() => (this.saving = true)}>Save Queue as Playlist…</button>`
+                : nothing}
               <button class="destructive" style="color:#ff6961" ?disabled=${!q.length} @click=${() => s.clearQueue()}>Clear Queue</button>
             </div>`
           : nothing}
       </header>
+      ${this.saving
+        ? html`<so-prompt
+            class="save"
+            heading="Save Queue as Playlist"
+            placeholder="Playlist name"
+            confirmLabel="Save"
+            @submit=${(e: CustomEvent<string>) => {
+              this.saving = false;
+              s.saveQueueAsPlaylist(e.detail);
+            }}
+            @cancel=${() => (this.saving = false)}
+          ></so-prompt>`
+        : nothing}
       ${q.length === 0
         ? html`<div class="empty">${icon(I.playlist, 36)}<div class="headline" style="color:var(--so-text)">Queue Is Empty</div><div>Play a favorite or playlist to fill it.</div></div>`
         : html`<div class="list scroll">${q.map((i) => this.row(i, current, !!g && isPlaying(g)))}</div>

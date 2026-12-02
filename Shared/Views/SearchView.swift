@@ -107,15 +107,7 @@ struct SearchView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 18) {
                         ForEach(sec.items, id: \.id) { a in
-                            Button { stack.append(a) } label: {
-                                VStack(spacing: 8) {
-                                    ArtworkView(url: a.artURL, placeholderSymbol: "music.microphone", cornerRadius: 60)
-                                        .frame(width: 120, height: 120)
-                                        .clipShape(Circle())
-                                    Text(a.title).font(.callout.weight(.medium)).lineLimit(1).frame(width: 120)
-                                }
-                            }
-                            .buttonStyle(.plain)
+                            ArtistTile(item: a, size: 120) { stack.append(a) }
                         }
                     }
                 }
@@ -178,41 +170,87 @@ struct TrackRow: View {
     let item: MediaItem
     @State private var hovering = false
 
+    private var rowFill: Color {
+        if store.selectedMediaId == item.id { return Theme.accent.opacity(0.28) }
+        return .white.opacity(hovering ? 0.08 : 0)
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
-            ArtworkView(url: item.artURL, placeholderSymbol: item.symbol, cornerRadius: 6)
-                .frame(width: 44, height: 44)
-                .overlay {
-                    if hovering {
-                        RoundedRectangle(cornerRadius: 6).fill(.black.opacity(0.45))
-                        Image(systemName: "play.fill").foregroundStyle(.white)
+        HStack(spacing: 6) {
+            // Clicks on the row select / play; the ••• button sits outside so it always opens its menu.
+            HStack(spacing: 12) {
+                ArtworkView(url: item.artURL, placeholderSymbol: item.symbol, cornerRadius: 6)
+                    .frame(width: 44, height: 44)
+                    .overlay {
+                        if hovering {
+                            // One click on the artwork's play icon plays; elsewhere it takes a double-click.
+                            Button { store.play(item) } label: {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 6).fill(.black.opacity(0.45))
+                                    Image(systemName: "play.fill").foregroundStyle(.white)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .help("Play \(item.title)")
+                        }
                     }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title).lineLimit(1)
+                    Text([item.subtitle, item.album].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).lineLimit(1)
-                Text([item.subtitle, item.album].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 0)
+                if item.durationSecs > 0 {
+                    Text(Format.time(Double(item.durationSecs))).font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+                }
             }
-            Spacer(minLength: 0)
-            if item.durationSecs > 0 {
-                Text(Format.time(Double(item.durationSecs))).font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
-            }
+            .contentShape(Rectangle())
+            .songTapGestures(item)
             Menu {
                 QueueMenu(item: item)
-            } label: { Image(systemName: "ellipsis") }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 30, height: 30)
+                    .contentShape(Rectangle())
+            }
             #if os(macOS)
             .menuStyle(.button)
             #endif
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
-            .opacity(hovering ? 1 : 0)
+            .fixedSize()
+            .help("More actions")
+            .accessibilityLabel("More actions for \(item.title)")
+            #if os(macOS)
+            .opacity(hovering || store.selectedMediaId == item.id ? 1 : 0)
+            #endif
         }
         .padding(6)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(hovering ? 0.08 : 0)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(rowFill))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture { store.play(item) }
         .contextMenu { QueueMenu(item: item) }
+    }
+}
+
+extension View {
+    /// Songs: on the Mac a click selects and a double-click plays (like Music); on iOS a tap plays.
+    func songTapGestures(_ item: MediaItem) -> some View { modifier(SongTapGestures(item: item)) }
+}
+
+private struct SongTapGestures: ViewModifier {
+    @Environment(SonosStore.self) private var store
+    let item: MediaItem
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .onTapGesture(count: 2) { store.play(item) }
+            .simultaneousGesture(TapGesture().onEnded { store.selectedMediaId = item.id })
+        #else
+        content.onTapGesture { store.play(item) }
+        #endif
     }
 }
 
@@ -263,6 +301,11 @@ struct MediaTile: View {
                     }
                 }
                 .shadow(color: .black.opacity(hovering ? 0.3 : 0.12), radius: hovering ? 12 : 5, y: 4)
+                .overlay {
+                    if store.selectedMediaId == item.id {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.accent, lineWidth: 3)
+                    }
+                }
             Text(item.title).font(.callout.weight(.medium)).lineLimit(1)
             if let s = item.subtitle { Text(s).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
         }
@@ -270,7 +313,7 @@ struct MediaTile: View {
         .scaleEffect(hovering ? 1.02 : 1)
         .animation(.spring(duration: 0.3, bounce: 0.3), value: hovering)
         .onHover { hovering = $0 }
-        .onTapGesture { item.canBrowse ? onOpen(item) : store.play(item) }
+        .modifier(MediaTileTap(item: item, onOpen: onOpen))
         .contextMenu {
             if item.canPlay { QueueMenu(item: item) } else { MediaLibraryMenu(item: item) }
             if item.canBrowse { Divider(); Button("Open") { onOpen(item) } }
@@ -330,6 +373,23 @@ struct BrowseView: View {
         .task(id: item.id) {
             children = nil
             do { children = try await store.browse(item) } catch { errorText = error.localizedDescription }
+        }
+    }
+}
+
+/// Albums, playlists and folders open on click; songs take a double-click on the Mac.
+private struct MediaTileTap: ViewModifier {
+    @Environment(SonosStore.self) private var store
+    let item: MediaItem
+    let onOpen: (MediaItem) -> Void
+
+    func body(content: Content) -> some View {
+        if item.canBrowse {
+            content.onTapGesture { onOpen(item) }
+        } else if item.kind == .track {
+            content.songTapGestures(item)
+        } else {
+            content.onTapGesture { store.play(item) }
         }
     }
 }

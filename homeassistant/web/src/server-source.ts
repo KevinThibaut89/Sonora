@@ -12,7 +12,7 @@ import type {
   SearchCategory,
 } from './model';
 import { emptyHousehold } from './model';
-import { BaseSource, type Capabilities, type SonosSource } from './source';
+import { BaseSource, type Capabilities, type PlaylistAddition, type SonosSource } from './source';
 
 /**
  * Talks to `sonora-server` (the add-on backend): REST for commands, Server-Sent Events for the
@@ -32,6 +32,9 @@ export class ServerSource extends BaseSource implements SonosSource {
     tv: true,
     lineIn: true,
     playlists: true,
+    editFavorites: true,
+    editPlaylists: true,
+    servicePlaylists: true,
   };
 
   household: Household = emptyHousehold();
@@ -256,7 +259,7 @@ export class ServerSource extends BaseSource implements SonosSource {
     return this.get<MediaItem[]>(`api/services/${sid}/browse?id=${encodeURIComponent(id)}`);
   }
   override playMedia(g: string, item: MediaItem, action: QueueAction) {
-    return this.g(g, 'play-media', { item, action });
+    return this.g(g, 'play-media', { item: this.media(item), action });
   }
   override beginLink(sid: number) {
     return this.request<LinkRequest>('POST', `api/services/${sid}/link`, {});
@@ -266,5 +269,60 @@ export class ServerSource extends BaseSource implements SonosSource {
   }
   override async forgetService(sid: number) {
     await this.request('DELETE', `api/services/${sid}`);
+  }
+
+  // ------------------------------------------------------------ library editing
+
+  /** The server's MediaItem needs every field, including `editable`. */
+  private media(m: MediaItem): MediaItem {
+    return { ...m, editable: !!m.editable };
+  }
+  private pl(id: string, rest = '') {
+    return `api/playlists/${encodeURIComponent(id)}${rest}`;
+  }
+  async addFavorite(item: MediaItem) {
+    await this.post('api/favorites', { item: this.media(item) });
+  }
+  async removeFavorite(id: string) {
+    await this.request('DELETE', `api/favorites/${encodeURIComponent(id)}`);
+  }
+  createPlaylist(title: string) {
+    return this.request<LibraryItem>('POST', 'api/playlists', { title });
+  }
+  saveQueue(g: string, title: string) {
+    return this.request<LibraryItem>('POST', `api/groups/${encodeURIComponent(g)}/queue/save`, { title });
+  }
+  addToPlaylist(id: string, what: PlaylistAddition) {
+    return this.post(this.pl(id, '/add'), 'item' in what ? { item: this.media(what.item) } : { itemId: what.itemId });
+  }
+  playlistTracks(id: string) {
+    return this.get<QueueItem[]>(this.pl(id, '/tracks'));
+  }
+  removeFromPlaylist(id: string, positions: number[]) {
+    return this.post(this.pl(id, '/remove'), { positions });
+  }
+  moveInPlaylist(id: string, from: number, to: number) {
+    return this.post(this.pl(id, '/move'), { from, to });
+  }
+  renamePlaylist(id: string, title: string) {
+    return this.post(this.pl(id, '/rename'), { title });
+  }
+  async deletePlaylist(id: string) {
+    await this.request('DELETE', this.pl(id));
+  }
+  servicePlaylists(sid: number) {
+    return this.get<MediaItem[]>(`api/services/${sid}/playlists`);
+  }
+  createServicePlaylist(sid: number, title: string) {
+    return this.request<MediaItem>('POST', `api/services/${sid}/playlists`, { title });
+  }
+  addToServicePlaylist(playlist: MediaItem, item: MediaItem) {
+    return this.post(`api/services/${playlist.serviceId}/playlists/add`, { playlist: this.media(playlist), item: this.media(item) });
+  }
+  renameServicePlaylist(playlist: MediaItem, title: string) {
+    return this.post(`api/services/${playlist.serviceId}/playlists/rename`, { playlist: this.media(playlist), title });
+  }
+  deleteServicePlaylist(playlist: MediaItem) {
+    return this.post(`api/services/${playlist.serviceId}/playlists/delete`, { playlist: this.media(playlist) });
   }
 }

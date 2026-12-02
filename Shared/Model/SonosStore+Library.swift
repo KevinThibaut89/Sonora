@@ -163,7 +163,8 @@ extension SonosStore {
     func loadServicePlaylists(_ sid: UInt32, force: Bool = false) async {
         guard force || servicePlaylists[sid] == nil else { return }
         guard services.first(where: { $0.id == sid })?.linked == true else { return }
-        if let list = try? await controller.servicePlaylists(serviceId: sid) { servicePlaylists[sid] = list }
+        // A service without a playlist folder counts as having none (so pages stop waiting for it).
+        servicePlaylists[sid] = (try? await controller.servicePlaylists(serviceId: sid)) ?? servicePlaylists[sid] ?? []
     }
 
     func add(_ item: MediaItem, toServicePlaylist playlist: MediaItem) {
@@ -196,6 +197,50 @@ extension SonosStore {
         ) { [weak self] in
             self?.edit("Deleted “\(p.title)”", reloadServices: p.serviceId) { try await $0.deleteServicePlaylist(playlist: p) }
         }
+    }
+
+    // MARK: - Library pages (sidebar)
+
+    /// Linked services whose library appears in the sidebar pages.
+    var libraryServices: [MusicService] { searchSources.filter(\.linked) }
+
+    /// Finds the service's collection folder ("My Collection", "My Music", "Your Library"…) and its sub-folders.
+    func loadCollection(_ sid: UInt32) async {
+        guard collections[sid] == nil else { return }
+        do {
+            let root = try await controller.browseMedia(serviceId: sid, id: "root")
+            let names = ["my collection", "my music", "your library", "my library", "library", "collection", "favorites", "my favorites"]
+            let home = root.first { names.contains($0.title.lowercased()) }
+                ?? root.first { $0.title.lowercased().contains("collection") || $0.title.lowercased().contains("library") }
+            var folders = root
+            if let home { folders = try await controller.browseMedia(serviceId: sid, id: home.id) }
+            var map: [LibraryPage: MediaItem] = [:]
+            for f in folders where f.canBrowse {
+                let t = f.title.lowercased()
+                let page: LibraryPage? =
+                    t.contains("playlist") ? .playlists
+                    : t.contains("album") ? .albums
+                    : (t.contains("track") || t.contains("song")) ? .songs
+                    : t.contains("artist") ? .artists
+                    : nil
+                if let page, map[page] == nil { map[page] = f }
+            }
+            collections[sid] = map
+        } catch {
+            collections[sid] = [:]
+        }
+    }
+
+    /// Contents of a sidebar page for one service (`nil` when the service has no such folder).
+    func loadCollectionItems(_ sid: UInt32, _ page: LibraryPage, force: Bool = false) async throws {
+        await loadCollection(sid)
+        let key = "\(sid)/\(page.rawValue)"
+        guard force || collectionItems[key] == nil, let folder = collections[sid]?[page] else { return }
+        collectionItems[key] = try await controller.browseMedia(serviceId: sid, id: folder.id)
+    }
+
+    func collectionItems(_ sid: UInt32, _ page: LibraryPage) -> [MediaItem]? {
+        collectionItems["\(sid)/\(page.rawValue)"]
     }
 
     // MARK: - Home layout

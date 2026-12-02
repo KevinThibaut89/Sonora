@@ -7,7 +7,7 @@ Two ways to use Sonora in Home Assistant, sharing one web UI:
 | What | `custom:sonora-card` dashboard card | Sidebar panel (ingress) |
 | Talks to | Home Assistant's built-in **Sonos integration** | Your speakers directly, via `sonora-server` (Rust) |
 | Needs | HACS or a JS resource | Home Assistant OS / Supervised |
-| Extras | — | Music-service search, Sonos playlists, queue actions, full alarm editor, sleep-timer countdown, queue artwork |
+| Extras | — | Music-service search, Sonos playlists, editing favorites and playlists, queue actions, full alarm editor, sleep-timer countdown, queue artwork |
 
 ```
 homeassistant/
@@ -69,7 +69,7 @@ All paths are relative (they work behind ingress). Group commands take the coord
 | Method & path | Body | |
 | --- | --- | --- |
 | `GET api/household` | | `Household` snapshot |
-| `GET api/events` | | SSE: `household` (snapshot), `queue` (`{groupId}`), `library`, `services` |
+| `GET api/events` | | SSE: `household` (snapshot), `queue` (`{groupId}`), `library` (also after every library edit), `services` |
 | `POST api/groups/{id}/play·pause·toggle·next·previous` | | transport |
 | `POST api/groups/{id}/seek` | `{seconds}` | |
 | `POST api/groups/{id}/play-mode` | `{shuffle, repeat}` | `repeat`: `off`·`all`·`one` |
@@ -84,6 +84,13 @@ All paths are relative (they work behind ingress). Group commands take the coord
 | `POST api/groups/{id}/queue/play·remove·move·clear` | `{position}` · `{position}` · `{from,to}` | 1-based |
 | `POST api/players/{id}/volume·mute·eq·join·leave·tv` | `{volume}` · `{muted}` · `{bass:n}`… · `{groupId}` | |
 | `GET api/favorites` · `GET api/playlists` | | `LibraryItem[]` |
+| `POST api/favorites` · `DELETE api/favorites/{id}` | `{item}` | add a search result · remove (`FV:2/…`) |
+| `POST api/playlists` · `DELETE api/playlists/{id}` | `{title}` | create (→ `LibraryItem`) · delete (`SQ:…`) |
+| `GET api/playlists/{id}/tracks` | | `QueueItem[]` |
+| `POST api/playlists/{id}/add·remove·move·rename` | `{item}` or `{itemId}` · `{positions}` · `{from,to}` · `{title}` | 1-based |
+| `POST api/groups/{id}/queue/save` | `{title}` | saves the queue as a Sonos playlist (→ `LibraryItem`) |
+| `GET/POST api/services/{sid}/playlists` | `{title}` | your own playlists on the service (→ `MediaItem[]` · created `MediaItem`) |
+| `POST api/services/{sid}/playlists/add·rename·delete` | `{playlist, item}` · `{playlist, title}` · `{playlist}` | |
 | `GET/POST api/alarms` · `DELETE api/alarms/{id}` | `{alarm, favoriteId?}` | |
 | `GET api/services` · `…/{sid}/categories` · `…/{sid}/search?category=&term=&count=` · `…/{sid}/browse?id=` | | music services |
 | `POST api/services/{sid}/link` · `POST api/services/link/poll` · `DELETE api/services/{sid}` | `{request}` | sign-in |

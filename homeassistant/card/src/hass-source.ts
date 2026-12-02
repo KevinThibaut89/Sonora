@@ -67,6 +67,9 @@ export class HassSource extends BaseSource implements SonosSource {
     tv: true,
     lineIn: true,
     playlists: false, // Sonos playlists aren't browsable through HA's media browser
+    editFavorites: false, // the integration can't add or remove Sonos Favorites
+    editPlaylists: false, // nor create or edit Sonos playlists
+    servicePlaylists: false,
   };
 
   household: Household = emptyHousehold();

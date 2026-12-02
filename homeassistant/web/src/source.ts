@@ -35,7 +35,16 @@ export interface Capabilities {
   lineIn: boolean;
   /** Sonos playlists (SQ:) can be listed. */
   playlists: boolean;
+  /** Sonos Favorites can be added (from search results) and removed. */
+  editFavorites: boolean;
+  /** Sonos playlists can be created, filled, reordered, renamed and deleted. */
+  editPlaylists: boolean;
+  /** The user's own playlists on music services (TIDAL, …) can be listed and edited. */
+  servicePlaylists: boolean;
 }
+
+/** What to append to a Sonos playlist: a search result, or a favorite / Sonos playlist. */
+export type PlaylistAddition = { item: MediaItem } | { itemId: string };
 
 export type SourceEvent =
   | { type: 'household'; household: Household }
@@ -108,6 +117,29 @@ export interface SonosSource {
   /** True once the user has finished signing in. */
   pollLink(request: LinkRequest): Promise<boolean>;
   forgetService(serviceId: number): Promise<void>;
+
+  // Library editing (only when caps.editFavorites / editPlaylists / servicePlaylists)
+  addFavorite?(item: MediaItem): Promise<void>;
+  /** `favoriteId` like `FV:2/22`. */
+  removeFavorite?(favoriteId: string): Promise<void>;
+  createPlaylist?(title: string): Promise<LibraryItem>;
+  saveQueue?(groupId: string, title: string): Promise<LibraryItem>;
+  addToPlaylist?(playlistId: string, what: PlaylistAddition): Promise<void>;
+  /** Tracks of a Sonos playlist; `position` is 1-based. */
+  playlistTracks?(playlistId: string): Promise<QueueItem[]>;
+  /** 1-based positions. */
+  removeFromPlaylist?(playlistId: string, positions: number[]): Promise<void>;
+  /** 1-based; the track ends up at `to`. */
+  moveInPlaylist?(playlistId: string, from: number, to: number): Promise<void>;
+  renamePlaylist?(playlistId: string, title: string): Promise<void>;
+  deletePlaylist?(playlistId: string): Promise<void>;
+  /** The user's own editable playlists on a service (empty when none or unsupported). */
+  servicePlaylists?(serviceId: number): Promise<MediaItem[]>;
+  createServicePlaylist?(serviceId: number, title: string): Promise<MediaItem>;
+  /** Same service only. */
+  addToServicePlaylist?(playlist: MediaItem, item: MediaItem): Promise<void>;
+  renameServicePlaylist?(playlist: MediaItem, title: string): Promise<void>;
+  deleteServicePlaylist?(playlist: MediaItem): Promise<void>;
 
   /** Re-discovers speakers (offered on the "can't find your speakers" screen). */
   reconnect?(): void;

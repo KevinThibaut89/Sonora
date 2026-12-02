@@ -140,6 +140,17 @@ pub struct RoomGroup {
     pub can_seek: bool,
     pub can_skip: bool,
     pub sleep_timer_remaining_secs: Option<u32>,
+    /// The playlist / album the current queue track was started from, when known.
+    pub playing_from: Option<PlayingFrom>,
+}
+
+/// What the queue is playing from ("Playlist · Friday Night Mix").
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
+pub struct PlayingFrom {
+    pub title: String,
+    /// "Playlist", "Album", "Artist" or "Sonos Playlist".
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]

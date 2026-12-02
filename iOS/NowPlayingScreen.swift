@@ -57,6 +57,9 @@ struct NowPlayingScreen: View {
                 if let a = g.track?.artist ?? g.track?.station, a != g.track?.title {
                     Text(a).font(.title3).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                 }
+                if let from = g.playingFrom {
+                    PlayingFromLabel(from: from).font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.7))
+                }
                 Text(g.name).font(.subheadline).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
