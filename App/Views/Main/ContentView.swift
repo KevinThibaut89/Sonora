@@ -60,7 +60,9 @@ struct ContentView: View {
             Button("Find") { focusSearch += 1 }.keyboardShortcut("f").hidden()
             Button("Up Next") { showQueue.toggle() }.keyboardShortcut("u", modifiers: [.command, .option]).hidden()
         }
-        .overlay(alignment: .bottom) { ErrorToast().padding(.bottom, 110) }
+        .overlay(alignment: .bottom) { StatusToast().padding(.bottom, 134) }
+        .libraryPresenter()
+        .onChange(of: store.focusSearchToken) { focusSearch += 1 }
         .navigationTitle(store.selectedGroup?.name ?? "Sonora")
     }
 
@@ -114,20 +116,4 @@ struct ContentView: View {
         }
     }
 
-}
-
-struct ErrorToast: View {
-    @Environment(SonosStore.self) private var store
-
-    var body: some View {
-        if let msg = store.errorMessage {
-            Label(msg, systemImage: "exclamationmark.triangle.fill")
-                .font(.callout)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .glassEffect(Theme.glass.tint(.red.opacity(0.2)), in: .capsule)
-                .padding(.bottom, 24)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .onTapGesture { store.errorMessage = nil }
-        }
-    }
 }

@@ -175,6 +175,73 @@ fn main() {
             }
             Ok(())
         }
+        "browse" => {
+            let sid: u32 = args.get(1).and_then(|s| s.parse().ok()).expect("service id");
+            let id = args.get(2).cloned().unwrap_or_else(|| "root".into());
+            let _ = block(ctl.music_services());
+            block(ctl.browse_media(sid, id)).map(|r| {
+                for i in r {
+                    println!("  {:?}  {} — {}  [{}]", i.kind, i.title, i.subtitle.unwrap_or_default(), i.id)
+                }
+            })
+        }
+        // Library editing (used to verify the protocol against real speakers).
+        "pl-new" => block(ctl.create_playlist(args[1..].join(" "))).map(|p| println!("{} {}", p.id, p.title)),
+        "pl-tracks" => block(ctl.playlist_tracks(args[1].clone())).map(|t| {
+            for i in t {
+                println!("{:>3}  {} — {}", i.position, i.title, i.artist.unwrap_or_default())
+            }
+        }),
+        "pl-add-fav" => block(ctl.add_library_item_to_playlist(args[1].clone(), args[2].clone())),
+        "pl-add-search" => {
+            // pl-add-search <SQ:n> <sid> <term…>: adds the first track found.
+            let sid: u32 = args[2].parse().expect("service id");
+            let _ = block(ctl.music_services());
+            let cats = block(ctl.search_categories(sid)).expect("categories");
+            let cat = cats.iter().find(|c| c.id.contains("track") || c.title.to_lowercase().contains("track")).unwrap_or(&cats[0]);
+            let item = block(ctl.search(sid, cat.id.clone(), args[3..].join(" "), 1)).expect("search").remove(0);
+            println!("adding {} — {}", item.title, item.subtitle.clone().unwrap_or_default());
+            block(ctl.add_media_to_playlist(args[1].clone(), item))
+        }
+        "pl-rm" => block(ctl.remove_from_playlist(args[1].clone(), args[2..].iter().filter_map(|a| a.parse().ok()).collect())),
+        "pl-move" => block(ctl.move_in_playlist(args[1].clone(), args[2].parse().unwrap(), args[3].parse().unwrap())),
+        "pl-rename" => block(ctl.rename_playlist(args[1].clone(), args[2..].join(" "))),
+        "pl-delete" => block(ctl.delete_playlist(args[1].clone())),
+        "fav-add-search" => {
+            // fav-add-search <sid> <term…>: adds the first album found to Sonos Favorites.
+            let sid: u32 = args[1].parse().expect("service id");
+            let _ = block(ctl.music_services());
+            let cats = block(ctl.search_categories(sid)).expect("categories");
+            let cat = cats.iter().find(|c| c.id.contains("album") || c.title.to_lowercase().contains("album")).unwrap_or(&cats[0]);
+            let item = block(ctl.search(sid, cat.id.clone(), args[2..].join(" "), 1)).expect("search").remove(0);
+            println!("adding {} — {}", item.title, item.subtitle.clone().unwrap_or_default());
+            block(ctl.add_favorite(item))
+        }
+        "fav-rm" => block(ctl.remove_favorite(args[1].clone())),
+        "svc-lists" => {
+            let sid: u32 = args[1].parse().expect("service id");
+            let _ = block(ctl.music_services());
+            block(ctl.service_playlists(sid)).map(|l| {
+                for p in l {
+                    println!("  {}  [{}]", p.title, p.id)
+                }
+            })
+        }
+        "svc-test" => {
+            // svc-test <sid> <term…>: create a playlist, add the first track found, list it, delete it.
+            let sid: u32 = args[1].parse().expect("service id");
+            let _ = block(ctl.music_services());
+            let p = block(ctl.create_service_playlist(sid, "Sonora Test".into())).expect("create");
+            println!("created {}", p.id);
+            let cats = block(ctl.search_categories(sid)).expect("categories");
+            let cat = cats.iter().find(|c| c.id.contains("track") || c.title.to_lowercase().contains("track")).unwrap_or(&cats[0]);
+            let item = block(ctl.search(sid, cat.id.clone(), args[2..].join(" "), 1)).expect("search").remove(0);
+            let added = block(ctl.add_to_service_playlist(p.clone(), item.clone()));
+            println!("add {}: {:?}", item.title, added);
+            println!("contents: {:?}", block(ctl.browse_media(sid, p.id.clone())).map(|v| v.into_iter().map(|i| i.title).collect::<Vec<_>>()));
+            println!("rename: {:?}", block(ctl.rename_service_playlist(p.clone(), "Sonora Test 2".into())));
+            block(ctl.delete_service_playlist(p))
+        }
         "alarms" => block(ctl.alarms()).map(|a| println!("{a:#?}")),
         "offline" => {
             for p in &h.offline {
@@ -191,7 +258,7 @@ fn main() {
         eprintln!("Error: {e}");
         std::process::exit(1);
     }
-    if !["list", "favs", "playlists", "queue", "services", "offline", "search", "alarms"].contains(&cmd) {
+    if !["list", "favs", "playlists", "queue", "services", "offline", "search", "browse", "alarms", "pl-new", "pl-tracks", "pl-add-fav", "pl-add-search", "pl-rm", "pl-move", "pl-rename", "pl-delete", "fav-add-search", "fav-rm", "svc-lists", "svc-test"].contains(&cmd) {
         std::thread::sleep(Duration::from_millis(800));
         println!();
         print_household(&ctl.household());

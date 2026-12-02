@@ -161,6 +161,28 @@ forward! {
     fn search(service_id: u32, category_id: String, term: String, count: u32) -> Vec<MediaItem> => |e| e.search(service_id, &category_id, &term, count);
     fn browse_media(service_id: u32, id: String) -> Vec<MediaItem> => |e| e.browse_media(service_id, &id);
     fn play_media(group_id: String, item: MediaItem, action: QueueAction) -> () => |e| e.play_media(&group_id, item, action);
+    /// Adds a service item (from search or browsing) to Sonos Favorites.
+    fn add_favorite(item: MediaItem) -> () => |e| e.add_favorite(item);
+    fn remove_favorite(favorite_id: String) -> () => |e| e.remove_favorite(&favorite_id);
+    /// Creates an empty Sonos playlist.
+    fn create_playlist(title: String) -> LibraryItem => |e| e.create_playlist(&title);
+    /// Saves a group's queue as a new Sonos playlist.
+    fn save_queue(group_id: String, title: String) -> LibraryItem => |e| e.save_queue(&group_id, &title);
+    fn add_media_to_playlist(playlist_id: String, item: MediaItem) -> () => |e| e.add_media_to_playlist(&playlist_id, item);
+    /// Appends a Sonos Favorite or playlist to a Sonos playlist.
+    fn add_library_item_to_playlist(playlist_id: String, item_id: String) -> () => |e| e.add_library_item_to_playlist(&playlist_id, &item_id);
+    fn playlist_tracks(playlist_id: String) -> Vec<QueueItem> => |e| e.playlist_tracks(&playlist_id);
+    /// 1-based positions.
+    fn remove_from_playlist(playlist_id: String, positions: Vec<u32>) -> () => |e| e.remove_from_playlist(&playlist_id, positions);
+    fn move_in_playlist(playlist_id: String, from: u32, to: u32) -> () => |e| e.move_in_playlist(&playlist_id, from, to);
+    fn rename_playlist(playlist_id: String, title: String) -> () => |e| e.rename_playlist(&playlist_id, &title);
+    fn delete_playlist(playlist_id: String) -> () => |e| e.delete_playlist(&playlist_id);
+    /// The user's own playlists on a service that accept new tracks (TIDAL, …).
+    fn service_playlists(service_id: u32) -> Vec<MediaItem> => |e| e.service_playlists(service_id);
+    fn create_service_playlist(service_id: u32, title: String) -> MediaItem => |e| e.create_service_playlist(service_id, &title);
+    fn add_to_service_playlist(playlist: MediaItem, item: MediaItem) -> () => |e| e.add_to_service_playlist(playlist, item);
+    fn rename_service_playlist(playlist: MediaItem, title: String) -> () => |e| e.rename_service_playlist(playlist, &title);
+    fn delete_service_playlist(playlist: MediaItem) -> () => |e| e.delete_service_playlist(playlist);
     fn alarms() -> Vec<Alarm> => |e| e.alarms();
     /// Creates (empty id) or updates an alarm. `favorite_id` sets what plays; `None` keeps the current sound.
     fn save_alarm(alarm: Alarm, favorite_id: Option<String>) -> Vec<Alarm> => |e| e.save_alarm(alarm, favorite_id);

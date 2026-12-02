@@ -10,8 +10,8 @@ final class SonosStore {
 
     let controller: SonosController
     private(set) var household = Household(status: .searching, offline: [], liveEvents: false, groups: [], players: [])
-    private(set) var favorites: [LibraryItem] = []
-    private(set) var playlists: [LibraryItem] = []
+    var favorites: [LibraryItem] = []
+    var playlists: [LibraryItem] = []
     private(set) var queue: [QueueItem] = []
     private(set) var libraryLoaded = false
     private(set) var services: [MusicService] = []
@@ -21,6 +21,24 @@ final class SonosStore {
         didSet { UserDefaults.standard.set(searchServiceId.map { Int($0) }, forKey: "searchService") }
     }
     var errorMessage: String?
+    /// A short confirmation ("Added to Friday Night Mix"), shown like errors.
+    var notice: String?
+
+    // Library editing
+    var homeLayout = HomeLayout.load() { didSet { homeLayout.save() } }
+    #if DEBUG
+    var editingHome = ProcessInfo.processInfo.environment["SONORA_DEBUG_EDIT_HOME"] != nil
+    #else
+    var editingHome = false
+    #endif
+    /// The user's own playlists per service (TIDAL, …), for "Add to Playlist".
+    var servicePlaylists: [UInt32: [MediaItem]] = [:]
+    /// Pending UI requests raised from menus, presented by the root view.
+    var namePrompt: NamePrompt?
+    var confirmation: ConfirmRequest?
+    var openPlaylist: LibraryItem?
+    /// Bumped to move keyboard focus to the search field (or open the Search tab on iOS).
+    var focusSearchToken = 0
 
     /// Any member of the selected group; follows the room through regrouping.
     private(set) var selectedPlayerId: String? {
@@ -30,6 +48,7 @@ final class SonosStore {
     @ObservationIgnored private var listener: Listener?
     @ObservationIgnored private var lastTrackKey: String?
     @ObservationIgnored private var errorTask: Task<Void, Never>?
+    @ObservationIgnored var noticeTask: Task<Void, Never>?
     @ObservationIgnored var onSelectedGroupChange: ((RoomGroup?) -> Void)?
     @ObservationIgnored var onTrackChange: ((RoomGroup) -> Void)?
 
@@ -195,6 +214,8 @@ final class SonosStore {
             searchServiceId = searchSources.first?.id
         }
         await loadServiceIcons()
+        // "Add to Playlist" menus can't load lazily, so find the user's own playlists up front.
+        for s in searchSources where s.linked { await loadServicePlaylists(s.id) }
     }
 
     /// Opens the service's sign-in page and waits (up to 5 minutes) for the user to finish.

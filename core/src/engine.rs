@@ -35,6 +35,8 @@ pub(crate) static RT: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
         .expect("tokio runtime")
 });
 
+mod editing;
+
 const SUB_TIMEOUT_SECS: u64 = 1800;
 
 fn now_ms() -> i64 {
@@ -108,6 +110,8 @@ struct State {
     accounts: HashMap<u32, AccountRef>,
     creds: HashMap<u32, ServiceCredentials>,
     search_maps: HashMap<u32, Vec<CategoryMapping>>,
+    /// Per service: the container holding the user's own (editable) playlists, once found.
+    user_playlists: HashMap<u32, Option<String>>,
     identity: Option<(String, String)>,
 }
 
@@ -152,6 +156,7 @@ impl Engine {
                 accounts: HashMap::new(),
                 creds: HashMap::new(),
                 search_maps: HashMap::new(),
+                user_playlists: HashMap::new(),
                 identity: None,
             }),
             listener: Mutex::new(None),
@@ -1314,18 +1319,7 @@ impl Engine {
     pub async fn queue(&self, group: &str) -> Result<Vec<QueueItem>> {
         let (_, ip) = self.coordinator(group)?;
         let items = self.browse(&ip, "Q:0").await?;
-        Ok(items
-            .into_iter()
-            .enumerate()
-            .map(|(n, i)| QueueItem {
-                position: n as u32 + 1,
-                title: i.title,
-                artist: i.artist,
-                album: i.album,
-                art_url: absolute_art(i.album_art.as_deref(), &ip),
-                duration_secs: i.duration_secs.unwrap_or(0),
-            })
-            .collect())
+        Ok(editing::queue_items(items, &ip))
     }
 
     pub async fn play_queue_position(self: &Arc<Self>, group: &str, position: u32) -> Result<()> {
@@ -1844,18 +1838,7 @@ impl Engine {
     pub async fn play_media(self: &Arc<Self>, group: &str, item: MediaItem, action: QueueAction) -> Result<()> {
         self.ensure_services().await?;
         let d = self.descriptor(item.service_id)?;
-        let known = self.state.lock().accounts.get(&item.service_id).cloned();
-        let acct = match known {
-            Some(a) => a,
-            // Radio directories need no account: Sonos addresses them by service type alone.
-            None if d.auth == AuthKind::Anonymous => AccountRef { sn: "0".into(), desc: format!("SA_RINCON{}_", d.service_type()) },
-            None => {
-                return Err(SonosError::Unsupported(format!(
-                    "Add a {} favorite in the Sonos app once so Sonora can find your account.",
-                    d.name
-                )))
-            }
-        };
+        let acct = self.account_for(&d)?;
         let (uri, meta, _) = smapi::playable(&item, &acct, &d.name);
         let (c, ip) = self.coordinator(group)?;
         if item.kind == smapi::MediaKind::Station {

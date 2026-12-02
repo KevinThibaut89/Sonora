@@ -17,6 +17,9 @@ struct QueueCard: View {
                         Toggle("Crossfade", isOn: Binding(get: { g.crossfade }, set: { store.setCrossfade(g, $0) }))
                             .disabled(g.source != .queue)
                         Divider()
+                        Button("Save Queue as Playlist…", systemImage: "square.and.arrow.down") { store.promptSaveQueue() }
+                            .disabled(store.queue.isEmpty)
+                        Divider()
                         Button("Clear Queue", role: .destructive) { store.clearQueue() }
                             .disabled(store.queue.isEmpty)
                     } label: { Image(systemName: "ellipsis.circle") }
@@ -44,40 +47,31 @@ struct QueueCard: View {
     }
 }
 
-/// Home: favorites grouped by what they are, then Sonos playlists, then inputs.
+/// Home: favorites grouped by what they are, Sonos playlists and inputs, arranged by the user
+/// (Edit: reorder and hide sections, drag tiles, remove favorites, create playlists).
 struct HomeView: View {
     @Environment(SonosStore.self) private var store
 
-    private func isInput(_ i: LibraryItem) -> Bool { i.subtitle == "Line-In" }
-
     var body: some View {
-        let favorites = store.visibleFavorites
-        let music = favorites.filter { !$0.isStream }
-        let radio = favorites.filter { $0.isStream && !isInput($0) }
-        let inputs = favorites.filter(isInput)
+        let editing = store.editingHome
+        let layout = store.homeLayout
+        let sections = layout.sections.filter { s in
+            (editing || !layout.hidden.contains(s)) && (!store.homeItems(s).isEmpty || (editing && s == .playlists))
+        }
         ScrollView {
             VStack(alignment: .leading, spacing: 34) {
-                if store.visibleFavorites.isEmpty && store.playlists.isEmpty {
+                if store.visibleFavorites.isEmpty && store.playlists.isEmpty && !editing {
                     ContentUnavailableView("No Favorites Yet", systemImage: "star",
                                            description: Text("Search for music, or add favorites in the Sonos app."))
                 }
-                grid("Playlists & Albums", music, minimum: 150)
-                grid("Radio", radio, minimum: 130)
-                grid("Sonos Playlists", store.playlists, minimum: 130)
-                if !inputs.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Inputs").font(.title2.bold())
-                        HStack(spacing: 10) {
-                            ForEach(inputs) { i in
-                                Button { store.play(i) } label: {
-                                    Label(i.title.replacingOccurrences(of: "Audio Component: ", with: ""), systemImage: "cable.connector")
-                                        .padding(.horizontal, 14).padding(.vertical, 8)
-                                }
-                                .buttonStyle(.plain)
-                                .glassEffect(Theme.glass.interactive(), in: .capsule)
-                                .help("Play \(i.title)")
-                            }
-                        }
+                ForEach(Array(sections.enumerated()), id: \.element) { index, section in
+                    HomeSectionView(section: section, isFirst: index == 0, isLast: index == sections.count - 1)
+                }
+                if sections.isEmpty && !store.visibleFavorites.isEmpty {
+                    ContentUnavailableView {
+                        Label("Every Section Is Hidden", systemImage: "eye.slash")
+                    } actions: {
+                        Button("Show All Sections") { store.homeLayout.hidden = [] }.buttonStyle(.glass)
                     }
                 }
             }
@@ -85,20 +79,165 @@ struct HomeView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Like the iOS Home Screen: tapping empty space ends editing.
+            .background {
+                if editing { Color.clear.contentShape(Rectangle()).onTapGesture { store.editingHome = false } }
+            }
+            .animation(.spring(duration: 0.35), value: layout)
+            .animation(.spring(duration: 0.35), value: editing)
             .overlayScrollers()
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
-    @ViewBuilder private func grid(_ title: String, _ items: [LibraryItem], minimum: CGFloat) -> some View {
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(title).font(.title2.bold())
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum, maximum: minimum + 40), spacing: 18)], alignment: .leading, spacing: 22) {
-                    ForEach(items) { LibraryTile(item: $0) }
+}
+
+/// Shown while editing Home (which starts by clicking and holding a tile, like on iOS).
+struct HomeDoneButton: View {
+    @Environment(SonosStore.self) private var store
+
+    var body: some View {
+        Button("Done") { store.editingHome = false }
+            .buttonStyle(.glassProminent)
+            .fontWeight(.semibold)
+            .keyboardShortcut(.cancelAction)
+            .transition(.scale.combined(with: .opacity))
+    }
+}
+
+struct HomeSectionView: View {
+    @Environment(SonosStore.self) private var store
+    let section: HomeSection
+    let isFirst: Bool
+    let isLast: Bool
+
+    var body: some View {
+        let editing = store.editingHome
+        let hidden = store.homeLayout.hidden.contains(section)
+        let items = store.homeItems(section)
+        VStack(alignment: .leading, spacing: 14) {
+            header(editing: editing, hidden: hidden)
+            Group {
+                if section == .inputs {
+                    inputs(items, editing: editing)
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum, maximum: minimum + 40), spacing: 18)], alignment: .leading, spacing: 22) {
+                        ForEach(items) { item in
+                            LibraryTile(item: item, editing: editing)
+                                .dropDestination(for: String.self) { ids, _ in
+                                    guard let id = ids.first, items.contains(where: { $0.id == id }) else { return false }
+                                    withAnimation(.spring(duration: 0.3)) { store.moveTile(id, before: item.id, in: section) }
+                                    return true
+                                }
+                        }
+                        if editing { addTile }
+                    }
                 }
             }
+            .opacity(editing && hidden ? 0.35 : 1)
         }
+    }
+
+    private var minimum: CGFloat { section == .music ? 150 : 130 }
+
+    @ViewBuilder private func header(editing: Bool, hidden: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(section.title).font(.title2.bold())
+                .foregroundStyle(editing && hidden ? .secondary : .primary)
+            if editing {
+                Group {
+                    Button { store.homeLayout.move(section, by: -1) } label: { Image(systemName: "chevron.up") }
+                        .disabled(isFirst)
+                        .help("Move \(section.title) up")
+                    Button { store.homeLayout.move(section, by: 1) } label: { Image(systemName: "chevron.down") }
+                        .disabled(isLast)
+                        .help("Move \(section.title) down")
+                    Button { store.homeLayout.toggleHidden(section) } label: { Image(systemName: hidden ? "eye.slash" : "eye") }
+                        .help(hidden ? "Show \(section.title) on Home" : "Hide \(section.title) from Home")
+                }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+            }
+            Spacer(minLength: 0)
+            if isFirst && editing { HomeDoneButton() }
+        }
+    }
+
+    /// The last tile while editing: create a playlist, or go find music to favorite.
+    @ViewBuilder private var addTile: some View {
+        if section == .playlists {
+            AddTile(title: "New Playlist", symbol: "plus") { store.promptNewPlaylist() }
+        } else if section == .music || section == .radio {
+            AddTile(title: "Add Favorites", symbol: "magnifyingglass") {
+                store.editingHome = false
+                store.focusSearchToken += 1
+                store.show("Search, then choose Add to Favorites from a result’s menu")
+            }
+        }
+    }
+
+    private func inputs(_ items: [LibraryItem], editing: Bool) -> some View {
+        HStack(spacing: 10) {
+            ForEach(items) { i in
+                Button { store.play(i) } label: {
+                    Label(i.title.replacingOccurrences(of: "Audio Component: ", with: ""), systemImage: "cable.connector")
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(Theme.glass.interactive(), in: .capsule)
+                .disabled(editing)
+                .help("Play \(i.title)")
+                .contextMenu { LibraryItemMenu(item: i) }
+            }
+        }
+    }
+}
+
+/// Tiles drag only while editing; otherwise they offer their menu (on iOS, with "Edit Home").
+private struct EditingTileModifier: ViewModifier {
+    let item: LibraryItem
+    let editing: Bool
+    let startEditing: () -> Void
+
+    func body(content: Content) -> some View {
+        if editing {
+            content.draggable(item.id)
+        } else {
+            content.contextMenu {
+                #if os(iOS)
+                Button("Edit Home", systemImage: "square.grid.2x2") { startEditing() }
+                Divider()
+                #endif
+                LibraryQueueMenu(item: item)
+                LibraryItemMenu(item: item)
+            }
+        }
+    }
+}
+
+/// A dashed placeholder tile shown at the end of a section while editing Home.
+struct AddTile: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                    .foregroundStyle(.secondary.opacity(hovering ? 0.9 : 0.5))
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay { Image(systemName: symbol).font(.title.weight(.medium)).foregroundStyle(.secondary) }
+                    .background(.white.opacity(hovering ? 0.06 : 0.02), in: .rect(cornerRadius: 12, style: .continuous))
+                Text(title).font(.callout.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+                Text(" ").font(.caption)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 
@@ -215,10 +354,11 @@ struct FavoritesGrid: View {
 struct LibraryTile: View {
     @Environment(SonosStore.self) private var store
     let item: LibraryItem
+    var editing = false
     @State private var hovering = false
 
     var body: some View {
-        Button { store.play(item) } label: {
+        Group {
             VStack(alignment: .leading, spacing: 6) {
                 ArtworkView(url: item.artURL, placeholderSymbol: symbol, cornerRadius: 12, placeholderSeed: item.title)
                     .overlay(alignment: .bottomTrailing) {
@@ -227,8 +367,8 @@ struct LibraryTile: View {
                             .frame(width: 32, height: 32)
                             .glassEffect(Theme.glass.interactive(), in: .circle)
                             .padding(8)
-                            .opacity(hovering ? 1 : 0)
-                            .scaleEffect(hovering ? 1 : 0.7)
+                            .opacity(hovering && !editing ? 1 : 0)
+                            .scaleEffect(hovering && !editing ? 1 : 0.7)
                     }
                     .shadow(color: .black.opacity(hovering ? 0.25 : 0.1), radius: hovering ? 10 : 4, y: 3)
                 Text(item.title).font(.callout.weight(.medium)).lineLimit(1)
@@ -236,12 +376,50 @@ struct LibraryTile: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .scaleEffect(hovering ? 1.03 : 1)
+        #if os(macOS)
+        // Click to play; click and hold to start editing Home (like the iOS Home Screen).
+        .gesture(
+            LongPressGesture(minimumDuration: 0.5)
+                .onEnded { _ in startEditing() }
+                .exclusively(before: TapGesture().onEnded { if !editing { store.play(item) } })
+        )
+        #else
+        .onTapGesture { if !editing { store.play(item) } }
+        #endif
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "Edit Home") { startEditing() }
+        .overlay(alignment: .topLeading) {
+            if editing && (item.isFavorite || item.isSonosPlaylist) {
+                Button {
+                    if item.isSonosPlaylist { store.deletePlaylist(item) } else { store.removeFavorite(item) }
+                } label: {
+                    Image(systemName: "minus")
+                        .font(.system(size: 12, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .frame(width: 26, height: 26)
+                        .background(.red.gradient, in: .circle)
+                        .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+                }
+                .buttonStyle(.plain)
+                .offset(x: -8, y: -8)
+                .transition(.scale.combined(with: .opacity))
+                .help(item.isSonosPlaylist ? "Delete playlist" : "Remove from Favorites")
+                .accessibilityLabel(item.isSonosPlaylist ? "Delete \(item.title)" : "Remove \(item.title) from Favorites")
+            }
+        }
+        .rotationEffect(.degrees(editing ? (item.id.hashValue % 2 == 0 ? -0.8 : 0.8) : 0))
+        .scaleEffect(hovering && !editing ? 1.03 : 1)
         .animation(.spring(duration: 0.3, bounce: 0.35), value: hovering)
         .onHover { hovering = $0 }
-        .help("Play \(item.title)")
-        .contextMenu { LibraryQueueMenu(item: item) }
+        .help(editing ? "Drag to rearrange" : "Play \(item.title) · click and hold to edit Home")
+        .modifier(EditingTileModifier(item: item, editing: editing, startEditing: startEditing))
+    }
+
+    private func startEditing() {
+        guard !editing else { return }
+        Platform.edgeHaptic()
+        withAnimation(.spring(duration: 0.35)) { store.editingHome = true }
     }
 
     private var symbol: String {
@@ -271,7 +449,7 @@ struct PlaylistList: View {
                 }
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { store.play(p) }
-                .contextMenu { LibraryQueueMenu(item: p) }
+                .contextMenu { LibraryQueueMenu(item: p); LibraryItemMenu(item: p) }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)

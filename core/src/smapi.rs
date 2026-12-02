@@ -205,6 +205,8 @@ pub struct MediaItem {
     pub mime_type: Option<String>,
     /// SMAPI item type (`stream`, `program`, `track`, …), kept to build the right URI.
     pub item_type: String,
+    /// A playlist the user owns on the service, which accepts new tracks (`readOnly="false"`).
+    pub editable: bool,
 }
 
 fn text(el: &Element, name: &str) -> Option<String> {
@@ -262,6 +264,7 @@ pub fn parse_media_list(service_id: u32, result: &Element) -> (Vec<MediaItem>, u
             can_browse: collection && truthy(el, "canEnumerate", true),
             mime_type: text(el, "mimeType"),
             item_type: item_type.to_string(),
+            editable: collection && el.attr("readOnly") == Some("false"),
         });
     }
     (out, total)
@@ -420,6 +423,9 @@ impl Smapi<'_> {
             .await
             .map_err(|e| SmapiFaultOrError::Error(e.into()))?;
         let text = resp.text().await.map_err(|e| SmapiFaultOrError::Error(e.into()))?;
+        if std::env::var_os("SONORA_DEBUG_SMAPI").is_some() {
+            eprintln!("--- SMAPI {action}\n{text}");
+        }
         let doc = xml::parse(&text).map_err(|e| SmapiFaultOrError::Error(e.into()))?;
         if doc.find("Fault").is_some() {
             return Err(SmapiFaultOrError::Fault(classify_fault(&doc)));
@@ -473,7 +479,7 @@ mod tests {
         let acct = AccountRef { sn: "8".into(), desc: "SA_RINCON2311_X_#Svc2311-0-Token".into() };
         let mk = |id: &str, kind| MediaItem {
             service_id: 9, id: id.into(), kind, title: "T".into(), subtitle: None, album: None, art_url: None,
-            duration_secs: 0, can_play: true, can_browse: false, mime_type: None, item_type: String::new(),
+            duration_secs: 0, can_play: true, can_browse: false, mime_type: None, item_type: String::new(), editable: false,
         };
         let (uri, didl, c) = playable(&mk("spotify:playlist:37i9dQZF1DWYcDQ1hSjOpY", MediaKind::Playlist), &acct, "Spotify");
         assert_eq!(uri, "x-rincon-cpcontainer:1006206cspotify%3aplaylist%3a37i9dQZF1DWYcDQ1hSjOpY?sid=9&flags=8300&sn=8");

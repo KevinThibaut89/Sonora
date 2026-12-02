@@ -30,6 +30,9 @@ struct RootView: View {
             NowPlayingScreen()
                 .presentationDragIndicator(.visible)
         }
+        .overlay(alignment: .bottom) { StatusToast().padding(.bottom, 120) }
+        .libraryPresenter()
+        .onChange(of: store.focusSearchToken) { tab = .search }
     }
 }
 

@@ -98,7 +98,7 @@ pub fn absolute_art(art: Option<&str>, ip: &str) -> Option<String> {
     }
 }
 
-const DIDL_OPEN: &str = r#"<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">"#;
+pub(crate) const DIDL_OPEN: &str = r#"<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">"#;
 
 /// Minimal metadata for a Sonos playlist (saved queue) when enqueuing it.
 pub fn playlist_metadata(item: &DidlItem) -> String {
@@ -110,9 +110,43 @@ pub fn playlist_metadata(item: &DidlItem) -> String {
     )
 }
 
+/// The `Elements` of a ContentDirectory `CreateObject` that adds a Sonos Favorite, shaped like
+/// the ones the Sonos app creates.
+pub fn favorite_element(title: &str, uri: &str, mime: Option<&str>, art: Option<&str>, description: &str, res_md: &str, ordinal: usize) -> String {
+    let scheme = uri.split(':').next().unwrap_or_default();
+    let protocol = match scheme {
+        "x-sonos-http" => format!("sonos.com-http:*:{}:*", mime.unwrap_or("audio/mp4")),
+        "x-sonos-spotify" => "sonos.com-spotify:*:audio/x-spotify:*".to_string(),
+        s => format!("{s}:*:*:*"),
+    };
+    let art = art.map(|a| format!("<upnp:albumArtURI>{}</upnp:albumArtURI>", xml::escape(a))).unwrap_or_default();
+    format!(
+        "{DIDL_OPEN}<item id=\"\" parentID=\"FV:2\" restricted=\"false\"><dc:title>{}</dc:title><upnp:class>object.itemobject.item.sonos-favorite</upnp:class><r:ordinal>{ordinal}</r:ordinal><res protocolInfo=\"{}\">{}</res>{art}<r:type>instantPlay</r:type><r:description>{}</r:description><r:resMD>{}</r:resMD></item></DIDL-Lite>",
+        xml::escape(title),
+        xml::escape(&protocol),
+        xml::escape(uri),
+        xml::escape(description),
+        xml::escape(res_md),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn favorite_elements_round_trip() {
+        let md = r#"<DIDL-Lite><item id="10032028track%2F1"><dc:title>A &amp; B</dc:title></item></DIDL-Lite>"#;
+        let el = favorite_element("A & B", "x-sonos-http:track%2F1.flac?sid=174&flags=8232&sn=18", Some("audio/flac"), None, "TIDAL", md, 4);
+        let items = parse_didl(&el);
+        assert_eq!(items.len(), 1);
+        let i = &items[0];
+        assert_eq!(i.title, "A & B");
+        assert_eq!(i.uri.as_deref(), Some("x-sonos-http:track%2F1.flac?sid=174&flags=8232&sn=18"));
+        assert_eq!(i.res_md.as_deref(), Some(md));
+        assert_eq!(i.description.as_deref(), Some("TIDAL"));
+        assert!(el.contains(r#"protocolInfo="sonos.com-http:*:audio/flac:*""#) && el.contains("<r:ordinal>4</r:ordinal>"));
+    }
 
     #[test]
     fn hms() {

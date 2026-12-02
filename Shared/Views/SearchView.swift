@@ -226,6 +226,7 @@ struct QueueMenu: View {
         Button("Add to Queue", systemImage: "text.append") { store.play(item, .addToEnd) }
         Divider()
         Button("Replace Queue", systemImage: "arrow.triangle.2.circlepath") { store.play(item, .replaceQueue) }
+        MediaLibraryMenu(item: item)
     }
 }
 
@@ -271,7 +272,7 @@ struct MediaTile: View {
         .onHover { hovering = $0 }
         .onTapGesture { item.canBrowse ? onOpen(item) : store.play(item) }
         .contextMenu {
-            if item.canPlay { QueueMenu(item: item) }
+            if item.canPlay { QueueMenu(item: item) } else { MediaLibraryMenu(item: item) }
             if item.canBrowse { Divider(); Button("Open") { onOpen(item) } }
         }
     }
