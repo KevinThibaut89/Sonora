@@ -157,14 +157,6 @@ struct SearchScreen: View {
         Group {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 List {
-                    if !store.recentSearches.isEmpty {
-                        Section("Recent Searches") {
-                            ForEach(store.recentSearches, id: \.self) { r in
-                                Button { query = r } label: { Label(r, systemImage: "clock.arrow.circlepath") }
-                            }
-                            Button("Clear Recent Searches", role: .destructive) { store.clearRecentSearches() }
-                        }
-                    }
                     Section("Search In") {
                         ForEach(store.searchSources, id: \.id) { s in
                             Button { store.searchServiceId = s.id } label: {
@@ -186,7 +178,35 @@ struct SearchScreen: View {
         .background(ScreenBackdrop())
         .navigationTitle("Search")
         .searchable(text: $query, prompt: Text("Search \(store.searchService?.name ?? "")"))
+        // Recent searches drop down under the field while it's active and empty (like the Mac).
+        .searchSuggestions {
+            if query.isEmpty && !store.recentSearches.isEmpty {
+                Section {
+                    ForEach(store.recentSearches, id: \.self) { r in
+                        Label(r, systemImage: "clock.arrow.circlepath")
+                            .searchCompletion(r)
+                            .contextMenu {
+                                Button("Remove", systemImage: "xmark", role: .destructive) { store.removeRecentSearch(r) }
+                            }
+                    }
+                } header: {
+                    HStack {
+                        Text("Recent Searches")
+                        Spacer()
+                        Button("Clear") { store.clearRecentSearches() }.font(.subheadline)
+                    }
+                }
+            }
+        }
         .onSubmit(of: .search) { store.addRecentSearch(query) }
+        .onChange(of: query) { _, new in
+            // Remember a search once the user pauses on it (as on the Mac).
+            guard !new.isEmpty else { return }
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                if query == new { store.addRecentSearch(new) }
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
