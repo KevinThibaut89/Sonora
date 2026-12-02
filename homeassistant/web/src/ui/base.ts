@@ -16,8 +16,16 @@ export type PopoverRequest =
   | { kind: 'playlist'; item: LibraryItem }
   /** A name field; `run` gets the trimmed name. */
   | { kind: 'prompt'; heading: string; placeholder?: string; value?: string; confirmLabel: string; run: (name: string) => void }
+  /** A short menu of actions (e.g. New Playlist on Sonos or a service). */
+  | { kind: 'actions'; heading: string; actions: MenuAction[] }
   /** A destructive confirmation. */
   | { kind: 'confirm'; heading: string; message?: string; confirmLabel: string; run: () => void };
+
+export interface MenuAction {
+  label: string;
+  icon: string;
+  run: () => void;
+}
 
 export interface PopoverEventDetail {
   request: PopoverRequest;

@@ -2,7 +2,7 @@ import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { formatTime, type LibraryItem, type MediaItem, type QueueItem } from '../model';
 import { isMedia } from '../store';
-import { StoreElement } from './base';
+import { StoreElement, type MenuAction } from './base';
 import { I, icon } from './icons';
 import { shared } from './styles';
 import './artwork';
@@ -179,6 +179,23 @@ export class Prompt extends LitElement {
         <button type="submit" class="capsule prominent" ?disabled=${!this.text.trim()}>${this.confirmLabel}</button>
       </div>
     </form>`;
+  }
+}
+
+/** A heading and a list of actions; picking one fires `pick` with its index. */
+@customElement('so-actions')
+export class Actions extends LitElement {
+  @property() heading = '';
+  @property({ attribute: false }) actions: MenuAction[] = [];
+  static styles = [shared, menuCss];
+
+  render() {
+    return html`${this.heading ? html`<div class="head"><span class="ellipsis">${this.heading}</span></div>` : nothing}
+    ${this.actions.map(
+      (a, n) => html`<button class="item" @click=${() => this.dispatchEvent(new CustomEvent<number>('pick', { detail: n }))}>
+        ${icon(a.icon, 18)}<span class="ellipsis">${a.label}</span>
+      </button>`,
+    )}`;
   }
 }
 
@@ -639,6 +656,7 @@ declare global {
   interface HTMLElementTagNameMap {
     'so-prompt': Prompt;
     'so-confirm': Confirm;
+    'so-actions': Actions;
     'so-add-to-playlist': AddToPlaylist;
     'so-playlist-detail': PlaylistDetail;
   }

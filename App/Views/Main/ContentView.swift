@@ -26,6 +26,22 @@ struct ContentView: View {
         (searchFocused || hoveringRecents) && query.isEmpty && !store.recentSearches.isEmpty && store.isConnected
     }
     @State private var columns: NavigationSplitViewVisibility = .all
+    /// The sidebar is on screen (it also collapses on its own in narrow windows).
+    /// (The sidebar slides off screen without changing its own frame, so look at where the detail starts.)
+    private var sidebarShown: Bool { detailFrame.minX > 60 }
+
+    private func toggleSidebar() {
+        if sidebarShown {
+            withAnimation(.spring(duration: 0.35)) { columns = .detailOnly }
+        } else if columns == .all {
+            // The window came back with the sidebar collapsed (restored or squeezed) while the
+            // state still says "all": setting it again would change nothing, so step through hidden.
+            columns = .detailOnly
+            Task { withAnimation(.spring(duration: 0.35)) { columns = .all } }
+        } else {
+            withAnimation(.spring(duration: 0.35)) { columns = .all }
+        }
+    }
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
@@ -35,11 +51,27 @@ struct ContentView: View {
                 withAnimation(.spring(duration: 0.4)) { expanded = false }
             }))
             .navigationSplitViewColumnWidth(min: 170, ideal: 200, max: 260)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             detail
         }
         .onAppear {
             if let p = Debug.value("SONORA_DEBUG_PAGE").flatMap(LibraryPage.init) { page = p }
+            if Debug.flag("SONORA_DEBUG_HIDE_SIDEBAR") { columns = .detailOnly }
+            if Debug.flag("SONORA_DEBUG_STALE_SIDEBAR") {
+                // Hidden on screen while the state says "all", like a restored window.
+                columns = .detailOnly
+                Task { try? await Task.sleep(for: .seconds(1)); var t = Transaction(); t.disablesAnimations = true; withTransaction(t) { columns = .all } }
+            }
+            if Debug.flag("SONORA_DEBUG_TOGGLE_SIDEBAR") {
+                Task {
+                    try? await Task.sleep(for: .seconds(3))
+                    print("before toggle: detail", detailFrame, "shown", sidebarShown, "columns", columns); fflush(stdout)
+                    toggleSidebar()
+                    try? await Task.sleep(for: .seconds(2))
+                    print("after toggle: detail", detailFrame, "shown", sidebarShown, "columns", columns); fflush(stdout)
+                }
+            }
             if Debug.flag("SONORA_DEBUG_FOCUS_SEARCH") {
                 Task { try? await Task.sleep(for: .seconds(2)); focusSearch += 1 }
             }
@@ -51,7 +83,6 @@ struct ContentView: View {
             NowPlayingBackdrop(group: store.selectedGroup, allowAnimation: animatedBackdrop && expanded && !searching)
                 .overlay(Color.black.opacity(expanded && !searching ? Theme.dim * 0.3 : Theme.dim))
                 .animation(.easeInOut(duration: 0.4), value: expanded)
-                .backgroundExtensionEffect()
                 .ignoresSafeArea()
 
             VStack(spacing: 10) {
@@ -81,8 +112,9 @@ struct ContentView: View {
             // leave a margin; once resizing settles we refit exactly and re-create the item, which
             // also pulls it back if AppKit had moved it into the overflow menu.
             ToolbarItem(id: "search-\(toolbarToken)", placement: .navigation) {
+                // With the sidebar hidden the traffic lights share this toolbar, so leave room for them.
                 searchRow
-                    .frame(width: max(220, mainWidth - 96 - (shrinking ? 100 : 0)))
+                    .frame(width: max(260, mainWidth - (sidebarShown ? 24 : 96) - (shrinking ? 100 : 0)))
             }
             .sharedBackgroundVisibility(.hidden)
         }
@@ -90,6 +122,7 @@ struct ContentView: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .background {
             Button("Find") { focusSearch += 1 }.keyboardShortcut("f").hidden()
+            Button("Library") { toggleSidebar() }.keyboardShortcut("s", modifiers: [.control, .command]).hidden()
             Button("Up Next") { showQueue.toggle() }.keyboardShortcut("u", modifiers: [.command, .option]).hidden()
         }
         .overlay(alignment: .bottom) { StatusToast().padding(.bottom, 134) }
@@ -108,6 +141,15 @@ struct ContentView: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: showsRecents)
+        .onChange(of: sidebarShown) {
+            // Refit the search field once the sidebar has finished moving (see the toolbar note).
+            settle?.cancel()
+            settle = Task {
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled else { return }
+                toolbarToken += 1
+            }
+        }
         .libraryPresenter()
         .onChange(of: store.focusSearchToken) { focusSearch += 1 }
         .navigationTitle(store.selectedGroup?.name ?? "Sonora")
@@ -116,6 +158,12 @@ struct ContentView: View {
     /// Search field + Up Next, hosted in the native toolbar (see WindowSearchToolbar).
     private var searchRow: some View {
         HStack(spacing: 10) {
+            Button(action: toggleSidebar) {
+                Image(systemName: "sidebar.left").frame(width: 34, height: 34)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .help(sidebarShown ? "Hide Library (⌃⌘S)" : "Show Library (⌃⌘S)")
             SourceSearchField(query: $query, focusTrigger: focusSearch, isFocused: $searchFocused, highlight: $recentHighlight)
                 .padding(.horizontal, 8)
                 .frame(height: 34)

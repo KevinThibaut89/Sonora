@@ -35,6 +35,7 @@ export class ServerSource extends BaseSource implements SonosSource {
     editFavorites: true,
     editPlaylists: true,
     servicePlaylists: true,
+    library: true,
   };
 
   household: Household = emptyHousehold();

@@ -70,6 +70,8 @@ import {
   mdiContentSaveOutline,
   mdiArrowUp,
   mdiArrowDown,
+  mdiHomeOutline,
+  mdiRefresh,
 } from '@mdi/js';
 import type { MediaKind, Player, RoomGroup, SourceKind } from '../model';
 
@@ -131,6 +133,8 @@ export const I = {
   save: mdiContentSaveOutline,
   arrowUp: mdiArrowUp,
   arrowDown: mdiArrowDown,
+  home: mdiHomeOutline,
+  refresh: mdiRefresh,
 };
 
 export function icon(path: string, size = 20): SVGTemplateResult {

@@ -41,6 +41,11 @@ export interface Capabilities {
   editPlaylists: boolean;
   /** The user's own playlists on music services (TIDAL, …) can be listed and edited. */
   servicePlaylists: boolean;
+  /**
+   * Library pages (Playlists, Artists, Albums, Songs): each linked service's own collection,
+   * browsed from its root (`browse(serviceId, 'root')`). Needs `search`.
+   */
+  library: boolean;
 }
 
 /** What to append to a Sonos playlist: a search result, or a favorite / Sonos playlist. */

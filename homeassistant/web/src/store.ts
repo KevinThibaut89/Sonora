@@ -47,6 +47,43 @@ export function normalizeLayout(raw: unknown): HomeLayout {
   return { order, hidden, tiles };
 }
 
+/** Home, then the library pages of the sidebar (like the Mac app's `LibraryPage`). */
+export type LibraryPage = 'home' | 'playlists' | 'artists' | 'albums' | 'songs';
+/** The pages filled from each music service's own collection. */
+export type CollectionPage = Exclude<LibraryPage, 'home'>;
+export const LIBRARY_PAGES: CollectionPage[] = ['playlists', 'artists', 'albums', 'songs'];
+export const PAGE_TITLES: Record<LibraryPage, string> = {
+  home: 'Home',
+  playlists: 'Playlists',
+  artists: 'Artists',
+  albums: 'Albums',
+  songs: 'Songs',
+};
+export const isLibraryPage = (p: unknown): p is LibraryPage => p === 'home' || LIBRARY_PAGES.includes(p as CollectionPage);
+
+/** Names of a service's collection folder in its browse root ("My Collection" on TIDAL …). */
+const COLLECTION_NAMES = ['my collection', 'my music', 'your library', 'my library', 'library', 'collection', 'favorites', 'my favorites'];
+
+/** The collection's sub-folders by page, from their titles ("Playlists", "Albums", "Tracks" …). */
+export function collectionFolders(folders: MediaItem[]): Partial<Record<CollectionPage, MediaItem>> {
+  const map: Partial<Record<CollectionPage, MediaItem>> = {};
+  for (const f of folders) {
+    if (!f.canBrowse) continue;
+    const t = f.title.toLowerCase();
+    const page: CollectionPage | null = t.includes('playlist')
+      ? 'playlists'
+      : t.includes('album')
+        ? 'albums'
+        : t.includes('track') || t.includes('song')
+          ? 'songs'
+          : t.includes('artist')
+            ? 'artists'
+            : null;
+    if (page && !map[page]) map[page] = f;
+  }
+  return map;
+}
+
 /** A search result (vs. a favorite or Sonos playlist). */
 export const isMedia = (x: MediaItem | LibraryItem): x is MediaItem => 'itemType' in x;
 
@@ -62,6 +99,8 @@ export class SonoraStore extends EventTarget {
   alarms: Alarm[] = [];
   services: MusicService[] = [];
   libraryLoaded = false;
+  /** The music-service list has been asked for (it may be empty). */
+  servicesLoaded = false;
   online = true;
   errorMessage: string | null = null;
   /** A short confirmation ("Added to Friday Night Mix"), shown like an error but calmer. */
@@ -78,6 +117,15 @@ export class SonoraStore extends EventTarget {
   private libraryLoading: Promise<void> | null = null;
   private libraryAgain = false;
   private servicePlaylistCache = new Map<number, Promise<MediaItem[]>>();
+  /** Loaded service playlists (for the Playlists page); a service that failed counts as having none. */
+  private servicePlaylistLists = new Map<number, MediaItem[]>();
+  /** Each service's collection sub-folders by page (`{}` when it has no collection). */
+  private folders = new Map<number, Partial<Record<CollectionPage, MediaItem>>>();
+  private folderLoads = new Map<number, Promise<Partial<Record<CollectionPage, MediaItem>>>>();
+  /** Library page contents and errors, keyed `serviceId/page`. */
+  private collection = new Map<string, MediaItem[]>();
+  private collectionErrors = new Map<string, string>();
+  private collectionLoads = new Map<string, Promise<void>>();
   private layout?: HomeLayout;
   private queueGroup: string | null = null;
   private storageKey: string;
@@ -293,10 +341,11 @@ export class SonoraStore extends EventTarget {
   async loadServices() {
     try {
       this.services = await this.source.services();
-      this.changed();
     } catch {
       /* search simply stays unavailable */
     }
+    this.servicesLoaded = true;
+    this.changed();
   }
 
   // ------------------------------------------------------------ selection
@@ -645,17 +694,123 @@ export class SonoraStore extends EventTarget {
     const src = this.source;
     let p = force ? undefined : this.servicePlaylistCache.get(serviceId);
     if (!p) {
-      p = src.caps.servicePlaylists && src.servicePlaylists ? src.servicePlaylists(serviceId) : Promise.resolve([]);
-      p.catch(() => this.servicePlaylistCache.delete(serviceId));
-      this.servicePlaylistCache.set(serviceId, p);
+      const q = src.caps.servicePlaylists && src.servicePlaylists ? src.servicePlaylists(serviceId) : Promise.resolve([]);
+      p = q;
+      this.servicePlaylistCache.set(serviceId, q);
+      q.then(
+        (lists) => {
+          if (this.servicePlaylistCache.get(serviceId) !== q) return;
+          this.servicePlaylistLists.set(serviceId, lists);
+          this.changed();
+        },
+        () => {
+          if (this.servicePlaylistCache.get(serviceId) !== q) return;
+          this.servicePlaylistCache.delete(serviceId);
+          if (!this.servicePlaylistLists.has(serviceId)) this.servicePlaylistLists.set(serviceId, []);
+          this.changed();
+        },
+      );
     }
     return p;
   }
 
   private servicePlaylistsChanged(serviceId: number) {
     this.servicePlaylistCache.delete(serviceId);
+    // The Playlists page shows them: load them again.
+    if (this.servicePlaylistLists.has(serviceId)) this.servicePlaylists(serviceId).catch(() => {});
     this.mediaRevision++;
     this.changed();
+  }
+
+  // ------------------------------------------------------------ library pages
+
+  /** Linked services whose library appears on the library pages. */
+  get libraryServices(): MusicService[] {
+    return this.source.caps.library ? this.services.filter((s) => s.linked) : [];
+  }
+
+  /** A service's own playlists once loaded (`undefined` while loading). */
+  servicePlaylistItems(serviceId: number): MediaItem[] | undefined {
+    return this.servicePlaylistLists.get(serviceId);
+  }
+
+  /** Loads a service's playlists for the Playlists page (once, unless `force`). */
+  loadServicePlaylists(serviceId: number, force = false) {
+    if (!force && (this.servicePlaylistLists.has(serviceId) || this.servicePlaylistCache.has(serviceId))) return;
+    this.servicePlaylists(serviceId, force).catch(() => {});
+  }
+
+  /** The service's folder for a page: `undefined` while unknown, `null` when it has none. */
+  collectionFolder(serviceId: number, page: CollectionPage): MediaItem | null | undefined {
+    const f = this.folders.get(serviceId);
+    return f ? (f[page] ?? null) : undefined;
+  }
+
+  /** A library page's items from one service (`undefined` until loaded). */
+  collectionItems(serviceId: number, page: CollectionPage): MediaItem[] | undefined {
+    return this.collection.get(`${serviceId}/${page}`);
+  }
+
+  collectionError(serviceId: number, page: CollectionPage): string | undefined {
+    return this.collectionErrors.get(`${serviceId}/${page}`);
+  }
+
+  /** Finds the service's collection folder ("My Collection", "My Music" …) and its sub-folders. */
+  private loadFolders(serviceId: number) {
+    let p = this.folderLoads.get(serviceId);
+    if (!p) {
+      p = (async () => {
+        try {
+          const root = await this.source.browse(serviceId, 'root');
+          const title = (m: MediaItem) => m.title.toLowerCase();
+          const home =
+            root.find((m) => m.canBrowse && COLLECTION_NAMES.includes(title(m))) ??
+            root.find((m) => m.canBrowse && (title(m).includes('collection') || title(m).includes('library')));
+          return collectionFolders(home ? await this.source.browse(serviceId, home.id) : root);
+        } catch {
+          // No collection we can find: the service doesn't appear on the library pages.
+          return {};
+        }
+      })().then((map) => {
+        this.folders.set(serviceId, map);
+        this.changed();
+        return map;
+      });
+      this.folderLoads.set(serviceId, p);
+    }
+    return p;
+  }
+
+  /**
+   * Loads one service's part of a library page (once, unless `force`). Each service loads on its
+   * own, so a slow one doesn't hold up the others; a failure is kept (shown by the page) until
+   * the next forced load.
+   */
+  loadCollectionItems(serviceId: number, page: CollectionPage, force = false): Promise<void> {
+    const key = `${serviceId}/${page}`;
+    const running = this.collectionLoads.get(key);
+    if (running) return running;
+    const folders = this.folders.get(serviceId);
+    if (!force && (this.collection.has(key) || this.collectionErrors.has(key) || (folders && !folders[page]))) return Promise.resolve();
+    if (force && folders && !Object.keys(folders).length) {
+      // Finding the collection failed (or it had nothing): look again.
+      this.folders.delete(serviceId);
+      this.folderLoads.delete(serviceId);
+    }
+    const p = (async () => {
+      const folder = (await this.loadFolders(serviceId))[page];
+      if (!folder) return;
+      try {
+        const items = await this.source.browse(serviceId, folder.id);
+        this.collection.set(key, items);
+        this.collectionErrors.delete(key);
+      } catch (e) {
+        this.collectionErrors.set(key, e instanceof Error ? e.message : String(e));
+      }
+      this.changed();
+    })().finally(() => this.collectionLoads.delete(key));
+    this.collectionLoads.set(key, p);
+    return p;
   }
 
   /** Creates a playlist on the item's service, then adds the item to it. */

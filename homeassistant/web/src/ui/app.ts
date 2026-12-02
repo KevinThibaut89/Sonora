@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { SonoraStore, StoreController } from '../store';
+import { keyed } from 'lit/directives/keyed.js';
+import { LIBRARY_PAGES, PAGE_TITLES, SonoraStore, StoreController, isLibraryPage, type LibraryPage } from '../store';
 import type { SonosSource } from '../source';
 import type { PopoverEventDetail, PopoverRequest } from './base';
 import { I, icon } from './icons';
@@ -17,6 +18,7 @@ import './now-playing';
 import './search';
 import './appearance';
 import './editing';
+import { PAGE_ICONS } from './library-pages';
 
 const WIDTHS: Record<PopoverRequest['kind'], number> = {
   rooms: 360,
@@ -29,10 +31,17 @@ const WIDTHS: Record<PopoverRequest['kind'], number> = {
   playlist: 400,
   prompt: 290,
   confirm: 290,
+  actions: 250,
 };
 
 /** Small menus stay anchored popovers on phones; everything else becomes a sheet. */
-const SMALL = new Set<PopoverRequest['kind']>(['item', 'media', 'prompt', 'confirm']);
+const SMALL = new Set<PopoverRequest['kind']>(['item', 'media', 'prompt', 'confirm', 'actions']);
+
+/** From this width the library pages get a sidebar; below it, a row of page buttons under the search field. */
+const SIDEBAR_MIN_WIDTH = 700;
+const SIDEBAR_WIDTH = 196;
+/** Below this width the page row shows icons only (plus the current page's name). */
+const COMPACT_PAGES_WIDTH = 540;
 
 /**
  * The whole Sonora UI for one household, sized to its container (a dashboard card, the add-on
@@ -60,6 +69,10 @@ export class SonoraApp extends LitElement {
   @state() private prevPalette: RGB[] | null = null;
   @state() private look: Appearance = DEFAULT_APPEARANCE;
   @state() private artUrl?: string;
+  /** The library page shown when not searching (Home unless the source has a library). */
+  @state() private page: LibraryPage = 'home';
+  /** Bumped when the current page is picked again: it goes back to its top level. */
+  @state() private pageNonce = 0;
   private paletteUrl?: string;
   private ro?: ResizeObserver;
 
@@ -117,9 +130,86 @@ export class SonoraApp extends LitElement {
         position: absolute;
         inset: 0;
         display: flex;
-        flex-direction: column;
         gap: 10px;
         padding: 10px;
+      }
+      .column {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      /* Library sidebar (wide layouts). */
+      .sidebar {
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 10px 8px;
+        border-radius: var(--so-radius);
+        overflow-y: auto;
+        scrollbar-width: none;
+      }
+      .sidebar .group {
+        padding: 16px 10px 6px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--so-tertiary);
+      }
+      .nav {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        min-height: 34px;
+        padding: 0 10px;
+        border-radius: 10px;
+        font-size: 14px;
+        font-weight: 500;
+        text-align: left;
+        color: var(--so-text);
+        transition: background 0.15s;
+      }
+      .nav .icon {
+        color: var(--so-accent);
+      }
+      .nav:hover {
+        background: var(--so-fill);
+      }
+      .nav[aria-current='page'] {
+        background: color-mix(in srgb, var(--so-accent) 28%, transparent);
+      }
+      .nav[aria-current='page'] .icon {
+        color: var(--so-text);
+      }
+      /* Library pages (narrow layouts): a row of buttons under the search field. */
+      .pages {
+        display: flex;
+        gap: 6px;
+        padding: 0 14px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        flex: none;
+      }
+      .pages::-webkit-scrollbar {
+        display: none;
+      }
+      .pages .capsule {
+        flex: none;
+        height: 30px;
+        color: var(--so-secondary);
+      }
+      .pages .capsule.icon-only {
+        width: 38px;
+        padding: 0;
+        justify-content: center;
+      }
+      .pages .capsule[aria-current='page'] {
+        background: color-mix(in srgb, var(--so-accent) 30%, transparent);
+        color: var(--so-text);
       }
       .top {
         display: flex;
@@ -369,6 +459,8 @@ export class SonoraApp extends LitElement {
       this.store?.stop();
       this.store = new SonoraStore(this.source, { storageKey: this.storageKey, defaultPlayerId: this.defaultPlayer });
       this.expanded = this.store.pref('expanded') === '1';
+      const page = this.store.pref('page');
+      this.page = isLibraryPage(page) ? page : 'home';
       this.loadLook();
       if (this.isConnected) this.store.start();
     }
@@ -430,6 +522,68 @@ export class SonoraApp extends LitElement {
   private onPopoverClose = () => {
     this.pop = null;
   };
+  /** Library pages exist when the source can list the services' collections. */
+  private get hasLibrary() {
+    return !!this.store?.source.caps.library;
+  }
+  /** The page in effect (always Home without a library). */
+  private get currentPage(): LibraryPage {
+    return this.hasLibrary ? this.page : 'home';
+  }
+  private get wide() {
+    return this.hasLibrary && !!this.store?.isConnected && this.width >= SIDEBAR_MIN_WIDTH;
+  }
+  /** Width of the column right of the sidebar. */
+  private get contentWidth() {
+    return this.wide ? this.width - SIDEBAR_WIDTH - 10 : this.width;
+  }
+
+  /** Like the Mac: picking a page ends the search and collapses Now Playing. */
+  private selectPage(p: LibraryPage) {
+    const showing = p === this.page && !this.query.trim() && !this.expanded;
+    if (showing) this.pageNonce++;
+    this.page = p;
+    this.query = '';
+    if (this.expanded) {
+      this.expanded = false;
+      this.store?.save('expanded', '0');
+    }
+    this.store?.save('page', p === 'home' ? null : p);
+  }
+
+  private navButton(p: LibraryPage) {
+    return html`<button class="nav" aria-current=${p === this.currentPage ? 'page' : 'false'} @click=${() => this.selectPage(p)}>
+      ${icon(PAGE_ICONS[p], 18)}<span class="ellipsis">${PAGE_TITLES[p]}</span>
+    </button>`;
+  }
+
+  private renderSidebar() {
+    return html`<nav class="sidebar glass" style="width:${SIDEBAR_WIDTH}px" aria-label="Library">
+      ${this.navButton('home')}
+      <div class="group" role="presentation">Library</div>
+      ${LIBRARY_PAGES.map((p) => this.navButton(p))}
+    </nav>`;
+  }
+
+  private renderPageRow() {
+    const compact = this.width < COMPACT_PAGES_WIDTH;
+    const current = this.currentPage;
+    return html`<nav class="pages" aria-label="Library">
+      ${(['home', ...LIBRARY_PAGES] as LibraryPage[]).map((p) => {
+        const iconOnly = compact && p !== current;
+        return html`<button
+          class="capsule ${iconOnly ? 'icon-only' : ''}"
+          aria-current=${p === current ? 'page' : 'false'}
+          title=${PAGE_TITLES[p]}
+          aria-label=${PAGE_TITLES[p]}
+          @click=${() => this.selectPage(p)}
+        >
+          ${icon(PAGE_ICONS[p], 16)}${iconOnly ? nothing : html`<span>${PAGE_TITLES[p]}</span>`}
+        </button>`;
+      })}
+    </nav>`;
+  }
+
   private onToggleExpanded = () => {
     this.expanded = !this.expanded;
     this.store?.save('expanded', this.expanded ? '1' : '0');
@@ -510,6 +664,15 @@ export class SonoraApp extends LitElement {
           }}
           @cancel=${() => (this.pop = null)}
         ></so-prompt>`;
+      case 'actions':
+        return html`<so-actions
+          heading=${r.heading}
+          .actions=${r.actions}
+          @pick=${(e: CustomEvent<number>) => {
+            this.pop = null;
+            r.actions[e.detail]?.run();
+          }}
+        ></so-actions>`;
       case 'confirm':
         return html`<so-confirm
           heading=${r.heading}
@@ -570,9 +733,16 @@ export class SonoraApp extends LitElement {
     switch (s.household.status) {
       case 'connected':
         if (s.selectedGroup) {
-          return this.expanded
-            ? html`<so-now-playing class="fade" .store=${s} .width=${this.width} .height=${this.height - 170}></so-now-playing>`
-            : html`<div class="scroller scroll" @click=${this.onHomeBackground}><so-home class="fade" .store=${s} .width=${this.width - 48}></so-home></div>`;
+          const w = this.contentWidth;
+          if (this.expanded) return html`<so-now-playing class="fade" .store=${s} .width=${w} .height=${this.height - 170}></so-now-playing>`;
+          const page = this.currentPage;
+          // Keyed: a new page (or the same one picked again) starts at the top, without a browse stack.
+          return keyed(
+            `${page}:${this.pageNonce}`,
+            page === 'home'
+              ? html`<div class="scroller scroll" @click=${this.onHomeBackground}><so-home class="fade" .store=${s} .width=${w - 48}></so-home></div>`
+              : html`<div class="scroller scroll"><so-library-page class="fade" .store=${s} .page=${page} .width=${w - 48}></so-library-page></div>`,
+          );
         }
         return html`<div class="state"><div class="big">No Rooms</div><div class="secondary">No Sonos rooms were found.</div></div>`;
       case 'unreachable':
@@ -612,41 +782,45 @@ export class SonoraApp extends LitElement {
         : nothing}
       <div class="shade" style="background-color:rgba(0,0,0,${dim.toFixed(3)})"></div>
       <div class="shell">
-        <div class="top" style=${s.isConnected ? '' : 'visibility:hidden'}>
-          ${caps.search
-            ? html`<label class="search glass">
-                ${icon(I.search, 18)}
-                <input
-                  type="search"
-                  placeholder="Search music"
-                  aria-label="Search"
-                  .value=${this.query}
-                  @input=${(e: Event) => (this.query = (e.target as HTMLInputElement).value)}
-                />
-                ${this.query ? html`<button class="clear" title="Clear" @click=${() => (this.query = '')}>${icon(I.close, 14)}</button>` : nothing}
-              </label>`
-            : html`<span class="heading">${this.expanded ? 'Now Playing' : 'Home'}</span>`}
-          ${caps.search ? nothing : html`<span class="spacer"></span>`}
-          ${s.online ? nothing : html`<span class="offline-banner">${icon(I.offline, 14)} Reconnecting…</span>`}
-          <button
-            class="round glass qbtn ${this.pop?.request.kind === 'appearance' ? 'active' : ''}"
-            title="Appearance"
-            @click=${(e: Event) => (this.pop = this.pop?.request.kind === 'appearance' ? null : { request: { kind: 'appearance' }, anchor: e.currentTarget as Element })}
-          >
-            ${icon(I.palette, 18)}
-          </button>
-          <button
-            class="round glass ${this.pop?.request.kind === 'queue' ? 'active' : ''}"
-            title="Up Next"
-            @click=${(e: Event) => (this.pop = this.pop?.request.kind === 'queue' ? null : { request: { kind: 'queue' }, anchor: e.currentTarget as Element })}
-          >
-            ${icon(I.list, 18)}
-          </button>
+        ${this.wide ? this.renderSidebar() : nothing}
+        <div class="column">
+          <div class="top" style=${s.isConnected ? '' : 'visibility:hidden'}>
+            ${caps.search
+              ? html`<label class="search glass">
+                  ${icon(I.search, 18)}
+                  <input
+                    type="search"
+                    placeholder="Search music"
+                    aria-label="Search"
+                    .value=${this.query}
+                    @input=${(e: Event) => (this.query = (e.target as HTMLInputElement).value)}
+                  />
+                  ${this.query ? html`<button class="clear" title="Clear" @click=${() => (this.query = '')}>${icon(I.close, 14)}</button>` : nothing}
+                </label>`
+              : html`<span class="heading">${this.expanded ? 'Now Playing' : PAGE_TITLES[this.currentPage]}</span>`}
+            ${caps.search ? nothing : html`<span class="spacer"></span>`}
+            ${s.online ? nothing : html`<span class="offline-banner">${icon(I.offline, 14)} Reconnecting…</span>`}
+            <button
+              class="round glass qbtn ${this.pop?.request.kind === 'appearance' ? 'active' : ''}"
+              title="Appearance"
+              @click=${(e: Event) => (this.pop = this.pop?.request.kind === 'appearance' ? null : { request: { kind: 'appearance' }, anchor: e.currentTarget as Element })}
+            >
+              ${icon(I.palette, 18)}
+            </button>
+            <button
+              class="round glass ${this.pop?.request.kind === 'queue' ? 'active' : ''}"
+              title="Up Next"
+              @click=${(e: Event) => (this.pop = this.pop?.request.kind === 'queue' ? null : { request: { kind: 'queue' }, anchor: e.currentTarget as Element })}
+            >
+              ${icon(I.list, 18)}
+            </button>
+          </div>
+          ${this.hasLibrary && s.isConnected && !this.wide && !(this.expanded && !searching) ? this.renderPageRow() : nothing}
+          <div class="main">${this.renderMain()}</div>
+          ${s.isConnected
+            ? html`<so-player-bar .store=${s} .width=${this.contentWidth - 20} .expanded=${this.expanded} .open=${this.pop?.request.kind ?? null}></so-player-bar>`
+            : nothing}
         </div>
-        <div class="main">${this.renderMain()}</div>
-        ${s.isConnected
-          ? html`<so-player-bar .store=${s} .width=${this.width - 20} .expanded=${this.expanded} .open=${this.pop?.request.kind ?? null}></so-player-bar>`
-          : nothing}
       </div>
       ${this.renderPopover()}
       ${s.errorMessage

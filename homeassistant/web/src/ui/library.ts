@@ -53,6 +53,8 @@ function removeRequest(store: StoreElement['store'], items: LibraryItem[]) {
 export class Tile extends StoreElement {
   @property({ attribute: false }) item!: LibraryItem;
   @property({ type: Boolean, reflect: true }) editing = false;
+  /** A click opens the Sonos playlist's track list instead of playing; the ▶ button plays (Playlists page). */
+  @property({ type: Boolean, reflect: true }) opens = false;
   private lastPointer = 'mouse';
 
   static styles = [
@@ -128,10 +130,14 @@ export class Tile extends StoreElement {
         transform: scale(1);
       }
       @media (hover: none) {
-        .more {
+        .more,
+        :host([opens]) .play {
           opacity: 1;
           transform: scale(0.85);
         }
+      }
+      :host([opens]) .play:hover {
+        background: var(--so-accent);
       }
       .badge {
         position: absolute;
@@ -192,14 +198,22 @@ export class Tile extends StoreElement {
     return isPlaylist(this.item) ? this.src.caps.editPlaylists : this.src.caps.editFavorites;
   }
 
+  private activate() {
+    if (this.editing) return;
+    if (this.opens) this.openPopover({ kind: 'playlist', item: this.item }, this);
+    else this.store.playItem(this.item);
+  }
+
   render() {
     const i = this.item;
     const editing = this.editing;
+    const opens = this.opens && !editing;
+    const subtitle = i.subtitle || (opens && isPlaylist(i) ? 'Sonos Playlist' : '');
     return html`<button
       class="tile"
-      title=${editing ? `Drag to reorder ${i.title}` : `Play ${i.title}`}
+      title=${editing ? `Drag to reorder ${i.title}` : opens ? `Open ${i.title}` : `Play ${i.title}`}
       @pointerdown=${(e: PointerEvent) => (this.lastPointer = e.pointerType)}
-      @click=${() => !editing && this.store.playItem(i)}
+      @click=${() => this.activate()}
       @contextmenu=${(e: Event) => this.menu(e)}
     >
       <div class="art">
@@ -221,10 +235,24 @@ export class Tile extends StoreElement {
         ${!editing && this.hasMenu
           ? html`<span class="more" role="button" aria-label="More for ${i.title}" title="More" @click=${(e: Event) => this.menu(e)}>${icon(I.more, 18)}</span>`
           : nothing}
-        ${editing ? nothing : html`<span class="play">${icon(I.play, 18)}</span>`}
+        ${editing
+          ? nothing
+          : opens
+            ? html`<span
+                class="play"
+                role="button"
+                aria-label="Play ${i.title}"
+                title="Play"
+                @click=${(e: Event) => {
+                  e.stopPropagation();
+                  this.store.playItem(i);
+                }}
+                >${icon(I.play, 18)}</span
+              >`
+            : html`<span class="play">${icon(I.play, 18)}</span>`}
       </div>
       <div class="t ellipsis">${i.title}</div>
-      ${i.subtitle ? html`<div class="s ellipsis">${i.subtitle}</div>` : nothing}
+      ${subtitle ? html`<div class="s ellipsis">${subtitle}</div>` : nothing}
     </button>`;
   }
 }
