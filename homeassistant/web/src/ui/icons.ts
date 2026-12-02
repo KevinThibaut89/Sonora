@@ -3,6 +3,7 @@ import {
   mdiAccessPoint,
   mdiAlarm,
   mdiAlbum,
+  mdiHistory,
   mdiArrowLeft,
   mdiAudioInputRca,
   mdiBedDouble,
@@ -76,6 +77,7 @@ import {
 import type { MediaKind, Player, RoomGroup, SourceKind } from '../model';
 
 export const I = {
+  history: mdiHistory,
   play: mdiPlay,
   pause: mdiPause,
   stop: mdiStop,

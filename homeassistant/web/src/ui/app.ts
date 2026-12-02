@@ -65,6 +65,11 @@ export class SonoraApp extends LitElement {
   @state() private pop: { request: PopoverRequest; anchor: Element } | null = null;
   @state() private expanded = false;
   @state() private query = '';
+  /** The search field has focus: an empty field then shows recent searches under it. */
+  @state() private searchFocused = false;
+  /** Recent search picked with the arrow keys. */
+  @state() private recentIndex = -1;
+  private recentTimer?: number;
   @state() private palette: RGB[] = FALLBACK;
   @state() private prevPalette: RGB[] | null = null;
   @state() private look: Appearance = DEFAULT_APPEARANCE;
@@ -218,9 +223,87 @@ export class SonoraApp extends LitElement {
         min-height: 36px;
         padding: 0 14px;
       }
-      .search {
+      .search-wrap {
         flex: 1;
         max-width: 640px;
+        min-width: 0;
+        position: relative;
+      }
+      .recents {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        right: 0;
+        z-index: 30;
+        padding: 4px 6px 6px;
+        border-radius: 16px;
+        background: rgba(30, 30, 34, 0.97);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .recents-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 8px 4px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--so-secondary);
+      }
+      .recents .link {
+        background: none;
+        border: none;
+        color: var(--so-secondary);
+        font: inherit;
+        font-weight: 400;
+        cursor: pointer;
+        padding: 0;
+      }
+      .recents .link:hover {
+        color: var(--so-text);
+      }
+      .recent {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 34px;
+        padding: 0 8px;
+        border-radius: 8px;
+        cursor: pointer;
+        color: var(--so-text);
+        font-size: 14px;
+      }
+      .recent > svg {
+        color: var(--so-secondary);
+        flex: none;
+      }
+      .recent span {
+        flex: 1;
+        min-width: 0;
+      }
+      .recent:hover,
+      .recent.active {
+        background: color-mix(in srgb, var(--so-accent) 30%, transparent);
+      }
+      .recent .forget {
+        display: none;
+        background: none;
+        border: none;
+        color: var(--so-secondary);
+        cursor: pointer;
+        padding: 4px;
+      }
+      .recent:hover .forget {
+        display: inline-flex;
+      }
+      @media (hover: none) {
+        .recent .forget {
+          display: inline-flex;
+        }
+      }
+      .search {
+        width: 100%;
+        box-sizing: border-box;
         display: flex;
         align-items: center;
         gap: 8px;
@@ -598,6 +681,73 @@ export class SonoraApp extends LitElement {
     if (!interactive) home.setEditing(false);
   };
 
+  private onSearchInput = (e: Event) => {
+    const value = (e.target as HTMLInputElement).value;
+    this.query = value;
+    this.recentIndex = -1;
+    // Remember a search once the user pauses on it.
+    window.clearTimeout(this.recentTimer);
+    if (value.trim()) this.recentTimer = window.setTimeout(() => this.query === value && this.store?.addRecentSearch(value), 2000);
+  };
+
+  private onSearchKey = (e: KeyboardEvent) => {
+    const recents = this.showsRecents ? this.store!.recentSearches : [];
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && recents.length) {
+      e.preventDefault();
+      const next = this.recentIndex + (e.key === 'ArrowDown' ? 1 : -1);
+      this.recentIndex = next < 0 ? -1 : Math.min(next, recents.length - 1);
+    } else if (e.key === 'Enter') {
+      if (!this.query && recents[this.recentIndex]) this.pickRecent(recents[this.recentIndex]);
+      else this.store?.addRecentSearch(this.query);
+    } else if (e.key === 'Escape' && this.recentIndex >= 0) {
+      this.recentIndex = -1;
+      e.stopPropagation();
+    }
+  };
+
+  private get showsRecents() {
+    return this.searchFocused && !this.query && !!this.store?.isConnected && (this.store?.recentSearches.length ?? 0) > 0;
+  }
+
+  private pickRecent(term: string) {
+    this.query = term;
+    this.recentIndex = -1;
+    this.store?.addRecentSearch(term);
+  }
+
+  private renderRecents() {
+    if (!this.showsRecents) return nothing;
+    const s = this.store!;
+    // mousedown is prevented so the field keeps focus (and the list stays) while clicking.
+    return html`<div class="recents glass" role="listbox" aria-label="Recent searches" @mousedown=${(e: Event) => e.preventDefault()}>
+      <div class="recents-head">
+        <span>Recent Searches</span>
+        <button class="link" @click=${() => s.clearRecentSearches()}>Clear</button>
+      </div>
+      ${s.recentSearches.map(
+        (term, i) => html`<div
+          class="recent ${i === this.recentIndex ? 'active' : ''}"
+          role="option"
+          aria-selected=${i === this.recentIndex}
+          @click=${() => this.pickRecent(term)}
+        >
+          ${icon(I.history, 16)}
+          <span class="ellipsis">${term}</span>
+          <button
+            class="forget"
+            title="Remove from recent searches"
+            @click=${(e: Event) => {
+              e.stopPropagation();
+              s.removeRecentSearch(term);
+            }}
+          >
+            ${icon(I.close, 12)}
+          </button>
+        </div>`,
+      )}
+    </div>`;
+  }
+
   /** Favorites are added from search results: "Add" tiles bring the search field into focus. */
   private onFocusSearch = () => {
     this.pop = null;
@@ -786,17 +936,27 @@ export class SonoraApp extends LitElement {
         <div class="column">
           <div class="top" style=${s.isConnected ? '' : 'visibility:hidden'}>
             ${caps.search
-              ? html`<label class="search glass">
-                  ${icon(I.search, 18)}
-                  <input
-                    type="search"
-                    placeholder="Search music"
-                    aria-label="Search"
-                    .value=${this.query}
-                    @input=${(e: Event) => (this.query = (e.target as HTMLInputElement).value)}
-                  />
-                  ${this.query ? html`<button class="clear" title="Clear" @click=${() => (this.query = '')}>${icon(I.close, 14)}</button>` : nothing}
-                </label>`
+              ? html`<div class="search-wrap">
+                  <label class="search glass">
+                    ${icon(I.search, 18)}
+                    <input
+                      type="search"
+                      placeholder="Search music"
+                      aria-label="Search"
+                      aria-autocomplete="list"
+                      .value=${this.query}
+                      @input=${this.onSearchInput}
+                      @focus=${() => (this.searchFocused = true)}
+                      @blur=${() => {
+                        this.searchFocused = false;
+                        this.recentIndex = -1;
+                      }}
+                      @keydown=${this.onSearchKey}
+                    />
+                    ${this.query ? html`<button class="clear" title="Clear" @click=${() => (this.query = '')}>${icon(I.close, 14)}</button>` : nothing}
+                  </label>
+                  ${this.renderRecents()}
+                </div>`
               : html`<span class="heading">${this.expanded ? 'Now Playing' : PAGE_TITLES[this.currentPage]}</span>`}
             ${caps.search ? nothing : html`<span class="spacer"></span>`}
             ${s.online ? nothing : html`<span class="offline-banner">${icon(I.offline, 14)} Reconnecting…</span>`}

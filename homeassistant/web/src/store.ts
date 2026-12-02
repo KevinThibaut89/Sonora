@@ -196,6 +196,40 @@ export class SonoraStore extends EventTarget {
     this.dispatchEvent(new Event('change'));
   }
 
+  // ------------------------------------------------------------ recent searches (as on the Mac / iOS)
+
+  private recents: string[] | null = null;
+  get recentSearches(): string[] {
+    if (!this.recents) {
+      try {
+        const raw = JSON.parse(this.pref('recentSearches') ?? '[]');
+        this.recents = Array.isArray(raw) ? raw.filter((r): r is string => typeof r === 'string').slice(0, 10) : [];
+      } catch {
+        this.recents = [];
+      }
+    }
+    return this.recents;
+  }
+  private setRecents(list: string[]) {
+    this.recents = list;
+    this.save('recentSearches', list.length ? JSON.stringify(list) : null);
+    this.changed();
+  }
+  /** Remembers a search; a longer one replaces its prefixes ("daft punk" drops "daft"). */
+  addRecentSearch(term: string) {
+    const t = term.trim();
+    if (t.length < 2) return;
+    const lower = t.toLowerCase();
+    const rest = this.recentSearches.filter((r) => r.toLowerCase() !== lower && !lower.startsWith(r.toLowerCase()));
+    this.setRecents([t, ...rest].slice(0, 10));
+  }
+  removeRecentSearch(term: string) {
+    this.setRecents(this.recentSearches.filter((r) => r !== term));
+  }
+  clearRecentSearches() {
+    this.setRecents([]);
+  }
+
   // ------------------------------------------------------------ derived state
 
   get groups() {
