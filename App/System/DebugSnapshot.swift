@@ -63,6 +63,16 @@ enum DebugSnapshot {
                 NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
             }
         }
+        if ProcessInfo.processInfo.environment["SONORA_DEBUG_APPEARANCE"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                let view = Form { Section("Appearance") { AppearanceSettings() } }.formStyle(.grouped).frame(width: 560, height: 520)
+                let w = NSWindow(contentViewController: NSHostingController(rootView: view.tint(Theme.accent)))
+                w.title = "AppearanceDebug"
+                w.styleMask = [.titled]
+                w.setFrameOrigin(NSPoint(x: 60, y: 60))
+                w.makeKeyAndOrderFront(nil)
+            }
+        }
         if ProcessInfo.processInfo.environment["SONORA_DEBUG_MENUBAR"] != nil {
             // Shows the menu bar popup's content in a normal window so it can be captured.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {

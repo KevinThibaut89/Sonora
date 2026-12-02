@@ -95,6 +95,24 @@ export class SonoraCard extends LitElement {
     if (changed.has('isPanel')) this.toggleAttribute('is-panel', this.isPanel);
   }
 
+  /** Card options become the starting look; the Appearance button (palette) overrides them per browser. */
+  private appearanceDefaults() {
+    const c = this.config!;
+    const key = JSON.stringify([c.background, c.dim, c.glass, c.accent]);
+    if (key !== this.lookKey) {
+      this.lookKey = key;
+      this.look = {
+        background: c.background as any,
+        dim: typeof c.dim === 'number' ? c.dim / 100 : undefined,
+        glass: c.glass as any,
+        accent: c.accent,
+      };
+    }
+    return this.look;
+  }
+  private lookKey?: string;
+  private look?: Record<string, unknown>;
+
   render() {
     if (!this.config) return nothing;
     const height = this.config.height ?? 640;
@@ -104,6 +122,7 @@ export class SonoraCard extends LitElement {
           .source=${this.source}
           storage-key=${`sonora.card.${(this.config.entities ?? []).join(',') || 'all'}`}
           default-player=${this.config.default_entity ?? ''}
+          .appearanceDefaults=${this.appearanceDefaults()}
         ></sonora-app>`
       : html`<div class="msg">Waiting for Home Assistant…</div>`;
     // ha-card exists inside Home Assistant; the dev harness falls back to a div.

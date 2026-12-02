@@ -18,7 +18,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             NowPlayingBackdrop(group: store.selectedGroup, allowAnimation: animatedBackdrop && expanded && !searching)
-                .overlay(Color.black.opacity(expanded && !searching ? 0 : 0.2))
+                .overlay(Color.black.opacity(expanded && !searching ? Theme.dim * 0.3 : Theme.dim))
                 .animation(.easeInOut(duration: 0.4), value: expanded)
                 .ignoresSafeArea()
 
@@ -70,7 +70,7 @@ struct ContentView: View {
             SourceSearchField(query: $query, focusTrigger: focusSearch)
                 .padding(.horizontal, 8)
                 .frame(height: 34)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(Theme.glass.interactive(), in: .capsule)
             Button { showQueue.toggle() } label: {
                 Image(systemName: "list.bullet").frame(width: 34, height: 34)
             }
@@ -124,7 +124,7 @@ struct ErrorToast: View {
             Label(msg, systemImage: "exclamationmark.triangle.fill")
                 .font(.callout)
                 .padding(.horizontal, 16).padding(.vertical, 10)
-                .glassEffect(.regular.tint(.red.opacity(0.2)), in: .capsule)
+                .glassEffect(Theme.glass.tint(.red.opacity(0.2)), in: .capsule)
                 .padding(.bottom, 24)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .onTapGesture { store.errorMessage = nil }

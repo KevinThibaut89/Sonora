@@ -96,6 +96,7 @@ export const I = {
   star: mdiStar,
   more: mdiDotsHorizontal,
   check: mdiCheck,
+  palette: mdiPalette,
   plus: mdiPlus,
   offline: mdiWifiOff,
   waveform: mdiWaveform,

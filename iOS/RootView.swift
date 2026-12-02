@@ -36,11 +36,11 @@ struct RootView: View {
 /// Backdrop shared by the screens: the artwork-tinted gradient, dimmed for legibility.
 struct ScreenBackdrop: View {
     @Environment(SonosStore.self) private var store
-    var dim: Double = 0.35
 
     var body: some View {
+        // A touch darker than the setting on iPhone: lists sit directly on the background.
         NowPlayingBackdrop(group: store.selectedGroup)
-            .overlay(Color.black.opacity(dim))
+            .overlay(Color.black.opacity(min(0.85, Theme.dim + 0.12)))
             .ignoresSafeArea()
     }
 }
@@ -181,7 +181,7 @@ struct SettingsScreen: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Appearance") { AccentPicker() }
+                Section("Appearance") { AppearanceSettings() }
                 Section {
                     NavigationLink("Music Sources") { SourcesSettings().navigationTitle("Music Sources") }
                 }

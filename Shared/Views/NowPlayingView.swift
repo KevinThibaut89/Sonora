@@ -85,7 +85,7 @@ struct NowPlayingView: View {
                         Image(systemName: "dial.medium").frame(width: 30, height: 30)
                     }
                     .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .circle)
+                    .glassEffect(Theme.glass.interactive(), in: .circle)
                     .help("Room volumes")
                     .popover(isPresented: $showMembers, arrowEdge: .top) {
                         MemberVolumes(group: group).padding(18).frame(width: 300)
@@ -103,24 +103,60 @@ struct NowPlayingView: View {
                     }
                 }
                 .padding(8)
-                .glassEffect(.regular, in: .rect(cornerRadius: 12))
+                .glassEffect(Theme.glass, in: .rect(cornerRadius: 12))
             }
         }
     }
 }
 
-/// Window-wide animated gradient tinted from the current artwork.
+/// The window-wide background, in the style chosen in Settings ▸ Appearance: tinted from the
+/// artwork, the artwork itself blurred, a fixed gradient theme, or pure black.
 struct NowPlayingBackdrop: View {
     let group: RoomGroup?
     /// Drifting costs GPU time under every glass surface, so only the expanded view animates.
     var allowAnimation = false
     @State private var palette: [RGB] = Palette.fallback
+    @State private var image: PlatformImage?
 
     var body: some View {
-        MeshBackdrop(colors: palette, animated: allowAnimation && group?.playback == .playing)
-            .task(id: group?.track?.artUrl) {
-                guard let url = group?.track?.artURL else { palette = Palette.fallback; return }
-                if let p = await ArtworkLoader.shared.palette(for: url) { palette = p }
+        let style = Appearance.shared.backdrop
+        let animate = allowAnimation && group?.playback == .playing
+        ZStack {
+            switch style {
+            case .artwork:
+                MeshBackdrop(colors: palette, animated: animate)
+            case .blurredArtwork:
+                MeshBackdrop(colors: palette, animated: false)
+                if let image {
+                    GeometryReader { geo in
+                        Image(platformImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .clipped()
+                            .blur(radius: 70, opaque: true)
+                            .saturation(1.35)
+                            .overlay(LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.5)], startPoint: .top, endPoint: .bottom))
+                    }
+                    .transition(.opacity)
+                }
+            case .black:
+                Color.black
+            default:
+                MeshBackdrop(colors: style.palette ?? Palette.fallback, animated: animate)
             }
+        }
+        .animation(.easeInOut(duration: 0.6), value: style)
+        .animation(.easeInOut(duration: 0.8), value: image)
+        .task(id: "\(group?.track?.artUrl ?? "")|\(style.rawValue)") {
+            guard style == .artwork || style == .blurredArtwork else { return }
+            guard let url = group?.track?.artURL else {
+                palette = Palette.fallback
+                image = nil
+                return
+            }
+            if let p = await ArtworkLoader.shared.palette(for: url) { palette = p }
+            if style == .blurredArtwork { image = await ArtworkLoader.shared.image(for: url)?.image }
+        }
     }
 }

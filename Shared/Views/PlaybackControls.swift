@@ -31,7 +31,7 @@ struct TransportBar: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.tint(.white.opacity(0.18)).interactive(), in: .circle)
+                .glassEffect(Theme.glass.tint(.white.opacity(0.18)).interactive(), in: .circle)
                 .glassEffectID("play", in: glass)
                 .keyboardShortcut(.space, modifiers: [])
                 .help(group.isPlaying ? "Pause" : "Play")
@@ -54,7 +54,7 @@ struct TransportBar: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .glassEffect(Theme.glass.interactive(), in: .circle)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
     }
@@ -92,7 +92,7 @@ struct Scrubber: View {
                 Label("LIVE", systemImage: "dot.radiowaves.left.and.right")
                     .font(.caption.weight(.bold))
                     .padding(.horizontal, 10).padding(.vertical, 4)
-                    .glassEffect(.regular.tint(.red.opacity(0.35)), in: .capsule)
+                    .glassEffect(Theme.glass.tint(.red.opacity(0.35)), in: .capsule)
                     .symbolEffect(.variableColor.iterative, isActive: group.isPlaying)
                 Spacer()
             }
@@ -204,7 +204,7 @@ struct InlineScrubber: View {
             Label("LIVE", systemImage: "dot.radiowaves.left.and.right")
                 .font(.caption2.weight(.bold))
                 .padding(.horizontal, 8).padding(.vertical, 2)
-                .glassEffect(.regular.tint(.red.opacity(0.35)), in: .capsule)
+                .glassEffect(Theme.glass.tint(.red.opacity(0.35)), in: .capsule)
                 .symbolEffect(.variableColor.iterative, isActive: group.isPlaying)
                 .frame(height: 22)
         } else {

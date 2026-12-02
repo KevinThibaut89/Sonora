@@ -12,6 +12,38 @@ const SCHEMA = [
     selector: { entity: { filter: { integration: 'sonos', domain: 'media_player' } } },
   },
   { name: 'height', selector: { number: { min: 420, max: 1600, step: 10, unit_of_measurement: 'px', mode: 'box' } } },
+  {
+    name: 'background',
+    selector: {
+      select: {
+        mode: 'dropdown',
+        options: [
+          { value: 'artwork', label: 'Artwork' },
+          { value: 'blurred', label: 'Blurred Artwork' },
+          { value: 'midnight', label: 'Midnight' },
+          { value: 'aurora', label: 'Aurora' },
+          { value: 'ocean', label: 'Ocean' },
+          { value: 'sunset', label: 'Sunset' },
+          { value: 'forest', label: 'Forest' },
+          { value: 'graphite', label: 'Graphite' },
+          { value: 'black', label: 'Pure Black' },
+        ],
+      },
+    },
+  },
+  { name: 'dim', selector: { number: { min: 0, max: 70, step: 5, unit_of_measurement: '%', mode: 'slider' } } },
+  {
+    name: 'glass',
+    selector: {
+      select: {
+        mode: 'list',
+        options: [
+          { value: 'frosted', label: 'Frosted' },
+          { value: 'clear', label: 'Clear' },
+        ],
+      },
+    },
+  },
   { name: 'accent', selector: { text: {} } },
 ];
 
@@ -20,6 +52,9 @@ const LABELS: Record<string, string> = {
   default_entity: 'Room selected first',
   height: 'Card height',
   accent: 'Accent color (CSS, e.g. #0a84ff)',
+  background: 'Background',
+  dim: 'Dim background',
+  glass: 'Glass',
 };
 
 /** Visual editor: uses HA's own <ha-form>, with plain inputs as a fallback. */

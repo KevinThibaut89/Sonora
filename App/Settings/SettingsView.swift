@@ -22,17 +22,12 @@ private struct GeneralSettings: View {
     @AppStorage("showInDock") private var showInDock = true
     @AppStorage("showMenuBarExtra") private var showMenuBarExtra = true
     @AppStorage("notifyOnTrackChange") private var notify = false
-    @AppStorage("animatedBackdrop") private var animatedBackdrop = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         Form {
             Section("Appearance") {
-                AccentPicker()
-                Toggle(isOn: $animatedBackdrop) {
-                    Text("Animated background")
-                    Text("Lets the artwork colors drift in the expanded Now Playing view. Uses more battery.")
-                }
+                AppearanceSettings()
             }
             Toggle("Open at login", isOn: $launchAtLogin)
                 .onChange(of: launchAtLogin) { _, on in

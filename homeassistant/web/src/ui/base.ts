@@ -9,6 +9,7 @@ export type PopoverRequest =
   | { kind: 'volumes'; showGroupVolume?: boolean }
   | { kind: 'clock' }
   | { kind: 'queue' }
+  | { kind: 'appearance' }
   | { kind: 'item'; item: LibraryItem }
   | { kind: 'media'; item: MediaItem };
 

@@ -74,7 +74,7 @@ struct HomeView: View {
                                         .padding(.horizontal, 14).padding(.vertical, 8)
                                 }
                                 .buttonStyle(.plain)
-                                .glassEffect(.regular.interactive(), in: .capsule)
+                                .glassEffect(Theme.glass.interactive(), in: .capsule)
                                 .help("Play \(i.title)")
                             }
                         }
@@ -225,7 +225,7 @@ struct LibraryTile: View {
                         Image(systemName: "play.fill")
                             .font(.system(size: 13, weight: .bold))
                             .frame(width: 32, height: 32)
-                            .glassEffect(.regular.interactive(), in: .circle)
+                            .glassEffect(Theme.glass.interactive(), in: .circle)
                             .padding(8)
                             .opacity(hovering ? 1 : 0)
                             .scaleEffect(hovering ? 1 : 0.7)

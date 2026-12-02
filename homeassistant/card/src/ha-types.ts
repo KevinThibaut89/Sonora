@@ -62,4 +62,10 @@ export interface SonoraCardConfig {
   height?: number;
   /** Accent color (CSS), default the macOS blue. */
   accent?: string;
+  /** Default background: artwork, blurred, midnight, aurora, ocean, sunset, forest, graphite or black. */
+  background?: string;
+  /** Default background dimming in percent (0–70, default 20). */
+  dim?: number;
+  /** Default glass style: frosted or clear. */
+  glass?: string;
 }

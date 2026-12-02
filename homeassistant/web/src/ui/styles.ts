@@ -8,8 +8,9 @@ export const shared = css`
     --so-secondary: rgba(255, 255, 255, 0.62);
     --so-tertiary: rgba(255, 255, 255, 0.38);
     --so-hairline: rgba(255, 255, 255, 0.12);
-    --so-glass: rgba(40, 40, 48, 0.42);
-    --so-glass-strong: rgba(34, 34, 42, 0.78);
+    --so-glass: var(--sonora-glass, rgba(40, 40, 48, 0.42));
+    --so-glass-blur: var(--sonora-glass-blur, blur(28px) saturate(170%));
+    --so-glass-strong: var(--sonora-glass-strong, rgba(34, 34, 42, 0.78));
     --so-fill: rgba(255, 255, 255, 0.08);
     --so-fill-hover: rgba(255, 255, 255, 0.14);
     --so-radius: 22px;
@@ -53,8 +54,8 @@ export const shared = css`
   }
   .glass {
     background: var(--so-glass);
-    -webkit-backdrop-filter: blur(28px) saturate(170%);
-    backdrop-filter: blur(28px) saturate(170%);
+    -webkit-backdrop-filter: var(--so-glass-blur);
+    backdrop-filter: var(--so-glass-blur);
     border: 0.5px solid var(--so-hairline);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.07),

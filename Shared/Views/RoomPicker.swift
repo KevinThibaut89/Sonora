@@ -47,7 +47,7 @@ struct SpeakerChecklist: View {
                     Text("Switch").font(.caption.weight(.medium)).padding(.horizontal, 10).padding(.vertical, 4)
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(Theme.glass.interactive(), in: .capsule)
                 .help("Control \(e.name) instead")
             }
         }

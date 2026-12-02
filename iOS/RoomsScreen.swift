@@ -69,7 +69,7 @@ struct RoomsScreen: View {
                     Image(systemName: g.isPlaying ? "pause.fill" : "play.fill").font(.title3).frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
+                .glassEffect(Theme.glass.interactive(), in: .circle)
                 .disabled(g.track == nil)
             }
             .contentShape(Rectangle())

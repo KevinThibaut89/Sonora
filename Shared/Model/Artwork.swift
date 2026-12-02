@@ -7,6 +7,17 @@ struct ImageBox: @unchecked Sendable {
 struct RGB: Sendable, Hashable {
     var r: Double, g: Double, b: Double
     var color: Color { Color(red: r, green: g, blue: b) }
+
+    init(r: Double, g: Double, b: Double) {
+        self.r = r
+        self.g = g
+        self.b = b
+    }
+
+    init(hex: String) {
+        let v = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0
+        self.init(r: Double((v >> 16) & 0xFF) / 255, g: Double((v >> 8) & 0xFF) / 255, b: Double(v & 0xFF) / 255)
+    }
 }
 
 /// Loads album art (often served by the speakers themselves) with in-memory and URL caching,

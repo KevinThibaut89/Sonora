@@ -110,3 +110,83 @@ private struct AccentSwatch: View {
     }
 }
 
+
+/// Background, dimming, glass and accent — the whole look in one place.
+struct AppearanceSettings: View {
+    @AppStorage("animatedBackdrop") private var animatedBackdrop = false
+
+    var body: some View {
+        let a = Appearance.shared
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Background")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 10)], alignment: .leading, spacing: 10) {
+                ForEach(BackdropStyle.allCases) { style in
+                    BackdropSwatch(style: style, selected: a.backdrop == style) {
+                        withAnimation(.smooth) { a.backdrop = style }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        LabeledContent("Dim background") {
+            HStack {
+                Slider(value: Binding(get: { a.dim }, set: { a.dim = $0 }), in: 0...0.7)
+                Text("\(Int((a.dim * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
+            }
+            .frame(maxWidth: 260)
+        }
+        Picker("Glass", selection: Binding(get: { a.glassStyle }, set: { a.glassStyle = $0 })) {
+            ForEach(GlassStyle.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        AccentPicker()
+        Toggle(isOn: $animatedBackdrop) {
+            Text("Animated background")
+            Text("Lets the background colors drift in the expanded Now Playing view. Uses more battery.")
+        }
+    }
+}
+
+/// A small preview of a background style.
+private struct BackdropSwatch: View {
+    let style: BackdropStyle
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                preview
+                    .frame(height: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(selected ? Theme.accent : Color.primary.opacity(0.12), lineWidth: selected ? 2.5 : 0.5)
+                    )
+                Text(style.title).font(.caption).lineLimit(1).foregroundStyle(selected ? .primary : .secondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(style.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var preview: some View {
+        switch style {
+        case .artwork:
+            ZStack {
+                MeshBackdrop(colors: Palette.fallback, animated: false)
+                Image(systemName: "music.note").font(.title3).foregroundStyle(.white.opacity(0.85))
+            }
+        case .blurredArtwork:
+            ZStack {
+                MeshBackdrop(colors: Palette.fallback, animated: false).blur(radius: 6)
+                Image(systemName: "photo").font(.title3).foregroundStyle(.white.opacity(0.85))
+            }
+        case .black:
+            Color.black
+        default:
+            MeshBackdrop(colors: style.palette ?? Palette.fallback, animated: false)
+        }
+    }
+}

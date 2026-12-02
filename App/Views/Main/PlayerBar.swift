@@ -52,7 +52,7 @@ struct PlayerBar: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .glassEffect(.regular, in: .rect(cornerRadius: 22, style: .continuous))
+            .glassEffect(Theme.glass, in: .rect(cornerRadius: 22, style: .continuous))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .animation(.smooth(duration: 0.25), value: wide)
         }
@@ -77,7 +77,7 @@ struct PlayerBar: View {
                         Image(systemName: expanded ? "chevron.down" : "chevron.up")
                             .font(.system(size: 9, weight: .bold))
                             .padding(5)
-                            .glassEffect(.regular, in: .circle)
+                            .glassEffect(Theme.glass, in: .circle)
                             .padding(3)
                             .opacity(hoveringArt ? 1 : 0)
                     }

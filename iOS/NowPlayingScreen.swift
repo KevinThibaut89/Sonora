@@ -4,6 +4,7 @@ import SwiftUI
 /// room / queue / timer actions along the bottom.
 struct NowPlayingScreen: View {
     @Environment(SonosStore.self) private var store
+    @AppStorage("animatedBackdrop") private var animatedBackdrop = false
     @State private var showRooms = false
     @State private var showQueue = false
     @State private var showClock = false
@@ -14,7 +15,9 @@ struct NowPlayingScreen: View {
                 let wide = geo.size.width > geo.size.height && geo.size.width > 700
                 let art = min(wide ? geo.size.height * 0.62 : geo.size.width - 64, 460)
                 ZStack {
-                    NowPlayingBackdrop(group: g, allowAnimation: false).ignoresSafeArea()
+                    NowPlayingBackdrop(group: g, allowAnimation: animatedBackdrop)
+                        .overlay(Color.black.opacity(Theme.dim * 0.3))
+                        .ignoresSafeArea()
                     Group {
                         if wide {
                             HStack(spacing: 40) {
@@ -85,7 +88,7 @@ struct NowPlayingScreen: View {
                 Image(systemName: symbol)
                     .font(.title3)
                     .frame(width: 48, height: 48)
-                    .glassEffect(.regular.interactive(), in: .circle)
+                    .glassEffect(Theme.glass.interactive(), in: .circle)
                 Text(title).font(.caption).foregroundStyle(.white.opacity(0.7))
             }
         }

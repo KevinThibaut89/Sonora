@@ -169,7 +169,7 @@ struct ConnectCard: View {
         }
         .padding(24)
         .frame(maxWidth: 560, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20, style: .continuous))
+        .glassEffect(Theme.glass, in: .rect(cornerRadius: 20, style: .continuous))
     }
 }
 
@@ -255,7 +255,7 @@ struct MediaTile: View {
                             Image(systemName: "play.fill").font(.system(size: 14, weight: .bold)).frame(width: 36, height: 36)
                         }
                         .buttonStyle(.plain)
-                        .glassEffect(.regular.interactive(), in: .circle)
+                        .glassEffect(Theme.glass.interactive(), in: .circle)
                         .padding(8)
                         .opacity(hovering ? 1 : 0)
                         .scaleEffect(hovering ? 1 : 0.7)

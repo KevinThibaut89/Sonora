@@ -56,7 +56,16 @@ default_entity: media_player.living_room
 height: 720
 # Accent color (default #0a84ff)
 accent: "#bf5af2"
+# Background: artwork (default), blurred, midnight, aurora, ocean, sunset, forest, graphite, black
+background: blurred
+# Background dimming in percent, 0–70 (default 20)
+dim: 30
+# Glass: frosted (default) or clear
+glass: clear
 ```
+
+The look options are starting values. The palette button next to Up Next changes them on the
+spot, and that choice is remembered in each browser.
 
 Tip: the card shines in a **Panel** view (one card, full screen) or a **Sections** view, where it
 takes the full width. It adapts from 360 px phones to wide desktop screens.

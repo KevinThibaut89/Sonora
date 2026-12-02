@@ -6,6 +6,7 @@ import type { PopoverEventDetail, PopoverRequest } from './base';
 import { I, icon } from './icons';
 import { FALLBACK, meshCss, paletteFor, type RGB } from './palette';
 import { shared } from './styles';
+import { DEFAULT_APPEARANCE, appearanceVars, normalizeAppearance, presetPalette, type Appearance } from './appearance';
 import './player-bar';
 import './rooms';
 import './volumes';
@@ -14,12 +15,14 @@ import './library';
 import './queue';
 import './now-playing';
 import './search';
+import './appearance';
 
 const WIDTHS: Record<PopoverRequest['kind'], number> = {
   rooms: 360,
   volumes: 340,
   clock: 340,
   queue: 380,
+  appearance: 320,
   item: 240,
   media: 240,
 };
@@ -37,6 +40,8 @@ export class SonoraApp extends LitElement {
   @property({ attribute: 'default-player' }) defaultPlayer?: string;
   /** Space bar = play/pause, ⌘F / Ctrl+F = search (standalone panel only). */
   @property({ type: Boolean }) keyboard = false;
+  /** Appearance used until the user picks their own in the Appearance popover (card config). */
+  @property({ attribute: false }) appearanceDefaults?: Partial<Appearance>;
 
   @state() store?: SonoraStore;
   @state() private width = 1000;
@@ -46,6 +51,8 @@ export class SonoraApp extends LitElement {
   @state() private query = '';
   @state() private palette: RGB[] = FALLBACK;
   @state() private prevPalette: RGB[] | null = null;
+  @state() private look: Appearance = DEFAULT_APPEARANCE;
+  @state() private artUrl?: string;
   private paletteUrl?: string;
   private ro?: ResizeObserver;
 
@@ -78,15 +85,26 @@ export class SonoraApp extends LitElement {
       .backdrop-prev {
         z-index: -3;
       }
+      .backdrop-art {
+        position: absolute;
+        inset: -12%;
+        width: 124%;
+        height: 124%;
+        z-index: -2;
+        object-fit: cover;
+        filter: blur(70px) saturate(1.35) brightness(0.8);
+        opacity: 0;
+        transition: opacity 1s ease;
+      }
+      .backdrop-art.on {
+        opacity: 0.8;
+      }
       .shade {
         position: absolute;
         inset: 0;
         z-index: -1;
         background: linear-gradient(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.45));
         transition: background-color 0.4s;
-      }
-      .shade.dim {
-        background-color: rgba(0, 0, 0, 0.3);
       }
       .shell {
         position: absolute;
@@ -226,7 +244,7 @@ export class SonoraApp extends LitElement {
         position: absolute;
         z-index: 11;
         border-radius: 18px;
-        background: rgba(36, 36, 44, 0.82);
+        background: var(--sonora-pop, rgba(36, 36, 44, 0.82));
         -webkit-backdrop-filter: blur(40px) saturate(180%);
         backdrop-filter: blur(40px) saturate(180%);
         border: 0.5px solid rgba(255, 255, 255, 0.14);
@@ -335,14 +353,43 @@ export class SonoraApp extends LitElement {
       this.store?.stop();
       this.store = new SonoraStore(this.source, { storageKey: this.storageKey, defaultPlayerId: this.defaultPlayer });
       this.expanded = this.store.pref('expanded') === '1';
+      this.loadLook();
       if (this.isConnected) this.store.start();
     }
+    else if (changed.has('appearanceDefaults')) this.loadLook();
     this.updatePalette();
   }
+
+  protected updated(changed: PropertyValues<this>) {
+    if (changed.has('look' as keyof SonoraApp)) {
+      for (const [k, v] of Object.entries(appearanceVars(this.look))) {
+        if (v) this.style.setProperty(k, v);
+        else this.style.removeProperty(k);
+      }
+    }
+  }
+
+  /** The user's own choice (saved per card / panel) over the card's configured defaults. */
+  private loadLook() {
+    let saved: Partial<Appearance> | null = null;
+    try {
+      saved = JSON.parse(this.store?.pref('appearance') ?? 'null');
+    } catch {
+      saved = null;
+    }
+    this.look = normalizeAppearance(saved, normalizeAppearance(this.appearanceDefaults));
+  }
+
+  private onAppearance = (e: CustomEvent<Appearance>) => {
+    e.stopPropagation();
+    this.look = normalizeAppearance(e.detail);
+    this.store?.save('appearance', JSON.stringify(this.look));
+  };
 
   private updatePalette() {
     const g = this.store?.selectedGroup;
     const url = this.store?.source.artUrl(g?.track?.artUrl);
+    this.artUrl = url;
     if (url === this.paletteUrl) return;
     this.paletteUrl = url;
     if (!url) {
@@ -404,6 +451,8 @@ export class SonoraApp extends LitElement {
         return html`<so-clock .store=${s}></so-clock>`;
       case 'queue':
         return html`<so-queue .store=${s}></so-queue>`;
+      case 'appearance':
+        return html`<so-appearance .value=${this.look} @appearance-change=${this.onAppearance}></so-appearance>`;
       case 'item':
         return html`<so-item-menu .store=${s} .item=${r.item}></so-item-menu>`;
       case 'media':
@@ -474,11 +523,25 @@ export class SonoraApp extends LitElement {
     if (!s) return html`<div class="state"><div class="spinner"></div></div>`;
     const searching = this.query.trim().length > 0;
     const caps = s.source.caps;
-    const prev = this.prevPalette;
+    const look = this.look;
+    const preset = presetPalette(look.background);
+    const prev = preset || look.background === 'black' ? null : this.prevPalette;
+    const mesh = look.background === 'black' ? '#000' : meshCss(preset ?? this.palette);
+    const blurArt = look.background === 'blurred' && this.artUrl;
+    const dim = this.expanded && !searching ? look.dim * 0.3 : look.dim;
     return html`
       ${prev ? html`<div class="backdrop-prev" style="background:${meshCss(prev)}"></div>` : nothing}
-      <div class="backdrop" style="background:${meshCss(this.palette)}"></div>
-      <div class="shade ${this.expanded && !searching ? '' : 'dim'}"></div>
+      <div class="backdrop" style="background:${mesh}"></div>
+      ${blurArt
+        ? html`<img
+            class="backdrop-art"
+            src=${this.artUrl!}
+            alt=""
+            referrerpolicy="no-referrer"
+            @load=${(e: Event) => (e.target as HTMLElement).classList.add('on')}
+          />`
+        : nothing}
+      <div class="shade" style="background-color:rgba(0,0,0,${dim.toFixed(3)})"></div>
       <div class="shell">
         <div class="top" style=${s.isConnected ? '' : 'visibility:hidden'}>
           ${caps.search
@@ -497,7 +560,14 @@ export class SonoraApp extends LitElement {
           ${caps.search ? nothing : html`<span class="spacer"></span>`}
           ${s.online ? nothing : html`<span class="offline-banner">${icon(I.offline, 14)} Reconnecting…</span>`}
           <button
-            class="round glass qbtn ${this.pop?.request.kind === 'queue' ? 'active' : ''}"
+            class="round glass qbtn ${this.pop?.request.kind === 'appearance' ? 'active' : ''}"
+            title="Appearance"
+            @click=${(e: Event) => (this.pop = this.pop?.request.kind === 'appearance' ? null : { request: { kind: 'appearance' }, anchor: e.currentTarget as Element })}
+          >
+            ${icon(I.palette, 18)}
+          </button>
+          <button
+            class="round glass ${this.pop?.request.kind === 'queue' ? 'active' : ''}"
             title="Up Next"
             @click=${(e: Event) => (this.pop = this.pop?.request.kind === 'queue' ? null : { request: { kind: 'queue' }, anchor: e.currentTarget as Element })}
           >
