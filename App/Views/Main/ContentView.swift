@@ -54,6 +54,7 @@ struct ContentView: View {
             .toolbar(removing: .sidebarToggle)
         } detail: {
             detail
+                .environment(\.hideSidebar) { if sidebarShown { toggleSidebar() } }
         }
         .onAppear {
             if let p = Debug.value("SONORA_DEBUG_PAGE").flatMap(LibraryPage.init) { page = p }

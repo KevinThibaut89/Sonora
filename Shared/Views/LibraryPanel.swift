@@ -49,8 +49,14 @@ struct QueueCard: View {
 
 /// Home: favorites grouped by what they are, Sonos playlists and inputs, arranged by the user
 /// (Edit: reorder and hide sections, drag tiles, remove favorites, create playlists).
+extension EnvironmentValues {
+    /// Hides the Mac's library sidebar (clicking empty space on Home); nil elsewhere.
+    @Entry var hideSidebar: (() -> Void)? = nil
+}
+
 struct HomeView: View {
     @Environment(SonosStore.self) private var store
+    @Environment(\.hideSidebar) private var hideSidebar
 
     var body: some View {
         let editing = store.editingHome
@@ -79,9 +85,13 @@ struct HomeView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Like the iOS Home Screen: tapping empty space ends editing.
+            // Like the iOS Home Screen: tapping empty space ends editing; otherwise it hides the sidebar.
             .background {
-                if editing { Color.clear.contentShape(Rectangle()).onTapGesture { store.editingHome = false } }
+                if editing || hideSidebar != nil {
+                    Color.clear.contentShape(Rectangle()).onTapGesture {
+                        if editing { store.editingHome = false } else { hideSidebar?() }
+                    }
+                }
             }
             .animation(.spring(duration: 0.35), value: layout)
             .animation(.spring(duration: 0.35), value: editing)
