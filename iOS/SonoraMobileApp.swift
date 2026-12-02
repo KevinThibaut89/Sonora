@@ -10,7 +10,7 @@ struct SonoraMobileApp: App {
         WindowGroup {
             RootView()
                 .environment(store)
-                .tint(Theme.accent)
+                .tint(Theme.controlTint)
                 .preferredColorScheme(.dark)
                 .onChange(of: phase) { _, new in
                     // Event subscriptions don't survive suspension; refresh when coming back.

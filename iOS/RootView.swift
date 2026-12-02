@@ -153,6 +153,12 @@ struct SearchScreen: View {
     @Environment(SonosStore.self) private var store
     @Binding var query: String
 
+    /// iOS 26 puts the field in the tab bar for the Search tab; iOS 27 no longer shows it there
+    /// on its own, so keep it pinned under the title.
+    private static var fieldPlacement: SearchFieldPlacement {
+        if #available(iOS 27.0, *) { .navigationBarDrawer(displayMode: .always) } else { .automatic }
+    }
+
     var body: some View {
         Group {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -177,7 +183,7 @@ struct SearchScreen: View {
         }
         .background(ScreenBackdrop())
         .navigationTitle("Search")
-        .searchable(text: $query, prompt: Text("Search \(store.searchService?.name ?? "")"))
+        .searchable(text: $query, placement: Self.fieldPlacement, prompt: Text("Search \(store.searchService?.name ?? "")"))
         // Recent searches drop down under the field while it's active and empty (like the Mac).
         .searchSuggestions {
             if query.isEmpty && !store.recentSearches.isEmpty {

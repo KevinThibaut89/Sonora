@@ -1754,6 +1754,7 @@ impl Engine {
     /// (Mac, iPhone, iPad, Home Assistant) shares them. Each speaker stores its own copy, so we
     /// write to all of them and read from whichever has it. The speakers are the source of truth.
     pub async fn sync_shared_credentials(&self) {
+        self.sync_shared_accounts().await;
         let (sids, ips) = {
             let s = self.state.lock();
             let sids: Vec<u32> = s
@@ -1798,6 +1799,52 @@ impl Engine {
                 .map(|(ip, _)| self.soap.call(ip, Service::SystemProperties, "SetString", &set_args));
             futures::future::join_all(writes).await;
         }
+    }
+
+    /// Which services the household has accounts with, also kept on the speakers. Accounts are
+    /// otherwise only learned from favorites, so a new device would miss any service that no
+    /// current favorite comes from. Merges what the speakers know with what this device knows.
+    async fn sync_shared_accounts(&self) {
+        let ips = self.all_player_ips();
+        if ips.is_empty() {
+            return;
+        }
+        let get_args = [("VariableName", SHARED_ACCOUNTS_VAR)];
+        let reads = futures::future::join_all(ips.iter().map(|ip| self.soap.call(ip, Service::SystemProperties, "GetString", &get_args))).await;
+        let stored: Vec<Option<Vec<(u32, AccountRef)>>> =
+            reads.iter().map(|r| r.as_ref().ok().and_then(|a| decode_accounts(a.get("StringValue")))).collect();
+        let merged = {
+            let mut s = self.state.lock();
+            let mut added = false;
+            for (sid, acct) in stored.iter().flatten().flatten() {
+                if !s.accounts.contains_key(sid) {
+                    s.accounts.insert(*sid, acct.clone());
+                    added = true;
+                }
+            }
+            let mut all: Vec<(u32, AccountRef)> = s.accounts.iter().map(|(k, v)| (*k, v.clone())).collect();
+            all.sort_by_key(|(k, _)| *k);
+            drop(s);
+            if added {
+                self.save_accounts();
+            }
+            all
+        };
+        if merged.is_empty() {
+            return;
+        }
+        // Speakers that lack an account this device knows get the full list.
+        let value = encode_accounts(&merged);
+        let set_args = [("VariableName", SHARED_ACCOUNTS_VAR), ("StringValue", value.as_str())];
+        let writes = ips
+            .iter()
+            .zip(stored.iter())
+            .filter(|(_, st)| match st {
+                Some(list) => merged.iter().any(|(sid, _)| !list.iter().any(|(k, _)| k == sid)),
+                None => true,
+            })
+            .map(|(ip, _)| self.soap.call(ip, Service::SystemProperties, "SetString", &set_args));
+        futures::future::join_all(writes).await;
     }
 
     /// The service rejected the sign-in itself: drop it on this device and the speakers, so other
@@ -2085,6 +2132,31 @@ fn shared_var(sid: u32) -> String {
     format!("R_SonoraSvc{sid}")
 }
 
+const SHARED_ACCOUNTS_VAR: &str = "R_SonoraAccounts";
+
+/// `sonora1|sid,sn,desc|…`; account descriptors never contain `,`, `|` or whitespace.
+fn encode_accounts(list: &[(u32, AccountRef)]) -> String {
+    let mut out = String::from("sonora1");
+    for (sid, a) in list {
+        out.push_str(&format!("|{sid},{},{}", a.sn, a.desc));
+    }
+    out
+}
+
+fn decode_accounts(s: &str) -> Option<Vec<(u32, AccountRef)>> {
+    let rest = s.trim().strip_prefix("sonora1")?;
+    Some(
+        rest.split('|')
+            .filter_map(|e| {
+                let mut f = e.splitn(3, ',');
+                let sid = f.next()?.parse().ok()?;
+                let (sn, desc) = (f.next()?, f.next()?);
+                (!desc.is_empty()).then(|| (sid, AccountRef { sn: sn.into(), desc: desc.into() }))
+            })
+            .collect(),
+    )
+}
+
 /// Versioned, `|`-separated format. Speakers normalise line breaks and runs of whitespace in
 /// stored strings, so the separator must be a visible character; tokens never contain `|`.
 fn encode_shared(c: &ServiceCredentials) -> String {
@@ -2117,6 +2189,18 @@ fn decode_shared(sid: u32, s: &str) -> Option<ServiceCredentials> {
 #[cfg(test)]
 mod shared_tests {
     use super::*;
+
+    #[test]
+    fn shared_accounts_roundtrip() {
+        let list = vec![
+            (9, AccountRef { sn: "1".into(), desc: "SA_RINCON2311_X_#Svc2311-0-Token".into() }),
+            (174, AccountRef { sn: "18".into(), desc: "SA_RINCON44551_X_#Svc44551-0-Token".into() }),
+        ];
+        assert_eq!(decode_accounts(&encode_accounts(&list)), Some(list));
+        assert_eq!(decode_accounts("sonora1"), Some(vec![]));
+        assert_eq!(decode_accounts(""), None);
+        assert_eq!(decode_accounts("sonora1|bad|174,18,"), Some(vec![]));
+    }
 
     #[test]
     fn shared_credentials_roundtrip() {

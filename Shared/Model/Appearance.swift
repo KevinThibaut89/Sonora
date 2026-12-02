@@ -105,6 +105,13 @@ final class Appearance {
 @MainActor
 enum Theme {
     static var accent: Color { Appearance.shared.accent }
+    /// Tint for system controls (switches, prominent buttons, sliders). A near-white accent
+    /// would hide the white switch knob and button labels, so those fall back to blue.
+    static var controlTint: Color {
+        let c = accent.resolve(in: EnvironmentValues())
+        let luminance = 0.2126 * Double(c.red) + 0.7152 * Double(c.green) + 0.0722 * Double(c.blue)
+        return luminance > 0.8 ? Color(red: 0, green: 0.48, blue: 1) : accent
+    }
     /// The glass material every surface uses (frosted or clear, per Settings).
     static var glass: Glass { Appearance.shared.glass }
     /// Background dimming chosen in Settings.

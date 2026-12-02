@@ -61,7 +61,9 @@ enum Platform {
         #if os(macOS)
         Color(nsColor: .controlAccentColor)
         #else
-        Color.accentColor
+        // iOS has no user accent; `Color.accentColor` would resolve to the app's own tint, and
+        // the app tints itself with this colour, so it came out white.
+        Color(uiColor: .systemBlue)
         #endif
     }
 
