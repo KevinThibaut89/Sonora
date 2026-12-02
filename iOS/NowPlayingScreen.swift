@@ -9,37 +9,76 @@ struct NowPlayingScreen: View {
     @State private var showQueue = false
     @State private var showClock = false
 
+    /// The group whose page is showing; kept in step with the store's selection.
+    @State private var page: String?
+
     var body: some View {
         if let g = store.selectedGroup {
             GeometryReader { geo in
                 let wide = geo.size.width > geo.size.height && geo.size.width > 700
                 let art = min(wide ? geo.size.height * 0.62 : geo.size.width - 64, 460)
-                ZStack {
+                ZStack(alignment: .top) {
                     NowPlayingBackdrop(group: g, allowAnimation: animatedBackdrop)
                         .overlay(Color.black.opacity(Theme.dim * 0.3))
                         .ignoresSafeArea()
-                    Group {
-                        if wide {
-                            HStack(spacing: 40) {
-                                artwork(g).frame(width: art, height: art)
-                                controls(g).frame(maxWidth: 460)
-                            }
-                        } else {
-                            VStack(spacing: 26) {
-                                Spacer(minLength: 8)
-                                artwork(g).frame(width: art, height: art)
-                                controls(g)
+                    // One page per group: swipe sideways to switch between rooms that aren't grouped.
+                    ScrollView(.horizontal) {
+                        LazyHStack(spacing: 0) {
+                            ForEach(store.groups, id: \.coordinatorId) { group in
+                                content(group, wide: wide, art: art)
+                                    .containerRelativeFrame(.horizontal)
                             }
                         }
+                        .scrollTargetLayout()
                     }
-                    .padding(.horizontal, 28)
-                    .padding(.bottom, 20)
+                    .scrollTargetBehavior(.paging)
+                    .scrollIndicators(.hidden)
+                    .scrollPosition(id: $page)
+                    .scrollDisabled(store.groups.count < 2)
+                    if store.groups.count > 1 {
+                        PageDots(ids: store.groups.map(\.coordinatorId), current: g.coordinatorId)
+                            .padding(.top, 14)
+                    }
                 }
             }
             .foregroundStyle(.white)
+            .onAppear { page = g.coordinatorId }
+            .onChange(of: page) { _, id in
+                if let id, id != store.selectedGroup?.coordinatorId,
+                   let next = store.groups.first(where: { $0.coordinatorId == id }) {
+                    store.select(next)
+                }
+            }
+            .onChange(of: store.selectedGroup?.coordinatorId) { _, id in
+                if page != id { withAnimation { page = id } }
+            }
+            .sheet(isPresented: $showRooms) { RoomList(onPick: { showRooms = false }) }
+            .sheet(isPresented: $showQueue) { QueueCard() }
+            .sheet(isPresented: $showClock) { TimerAlarmsPopover(group: g) }
         } else {
             ProgressView()
         }
+    }
+
+    @ViewBuilder
+    private func content(_ g: RoomGroup, wide: Bool, art: CGFloat) -> some View {
+        Group {
+            if wide {
+                HStack(spacing: 40) {
+                    artwork(g).frame(width: art, height: art)
+                    controls(g).frame(maxWidth: 460)
+                }
+            } else {
+                VStack(spacing: 26) {
+                    Spacer(minLength: 8)
+                    artwork(g).frame(width: art, height: art)
+                    controls(g)
+                }
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.bottom, 20)
+        .frame(maxHeight: .infinity)
     }
 
     private func artwork(_ g: RoomGroup) -> some View {
@@ -72,14 +111,11 @@ struct NowPlayingScreen: View {
 
             HStack {
                 action("Rooms", g.memberIds.count > 1 ? "hifispeaker.2.fill" : "hifispeaker.fill") { showRooms = true }
-                    .sheet(isPresented: $showRooms) { RoomList(onPick: { showRooms = false }) }
                 Spacer()
                 action("Up Next", "list.bullet") { showQueue = true }
-                    .sheet(isPresented: $showQueue) { QueueCard() }
                 Spacer()
                 action(g.sleepTimerRemainingSecs.map { Format.time(Double($0)) } ?? "Timer",
                        g.sleepTimerRemainingSecs == nil ? "timer" : "moon.zzz.fill") { showClock = true }
-                    .sheet(isPresented: $showClock) { TimerAlarmsPopover(group: g) }
             }
             .padding(.horizontal, 8)
         }
@@ -96,5 +132,23 @@ struct NowPlayingScreen: View {
             }
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Which group's page is showing, when there's more than one.
+private struct PageDots: View {
+    let ids: [String]
+    let current: String
+
+    var body: some View {
+        HStack(spacing: 7) {
+            ForEach(ids, id: \.self) { id in
+                Circle()
+                    .fill(.white.opacity(id == current ? 0.9 : 0.35))
+                    .frame(width: 6, height: 6)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: current)
+        .accessibilityHidden(true)
     }
 }
